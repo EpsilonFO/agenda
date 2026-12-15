@@ -1,5 +1,6 @@
 "use client";
 
+import { CATEGORIES, fmtDuration, type EventTemplate } from "@/lib/eventTemplates";
 import { useEffect, useMemo, useState } from "react";
 import { Attendee, AttendeeResponse, ChecklistItem, EventItem } from "@/lib/types";
 import { toLocalIso, parseIso } from "@/lib/dates";
@@ -10,6 +11,7 @@ import type { EventPayload } from "@/lib/offline";
 import { showsEventInClear } from "@/lib/google/workMode";
 
 type Props = {
+  templates: EventTemplate[];
   event: Partial<EventItem> | null;
   onClose: () => void;
   /**
@@ -37,16 +39,6 @@ type GoogleAccountLite = {
   workKeyword?: string;
 };
 
-const CATEGORIES = [
-  "travail",
-  "monumia",
-  "perso",
-  "sport",
-  "loisir",
-  "repas",
-  "trajet",
-];
-
 const RESPONSE_LABEL: Record<AttendeeResponse, string> = {
   accepted: "accepté",
   declined: "refusé",
@@ -70,6 +62,10 @@ function toInputValue(iso?: string): string {
   )}:${pad(d.getMinutes())}`;
 }
 
+function templateEnd(start: string, minutes: number) {
+  return toInputValue(toLocalIso(new Date(parseIso(start).getTime() + minutes * 60000)));
+}
+
 function parseEmails(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -85,6 +81,7 @@ function parseEmails(text: string): string[] {
 
 export default function EventModal({
   event,
+  templates,
   onClose,
   onSave,
   onDelete,
@@ -98,6 +95,7 @@ export default function EventModal({
   const isGoogle = event?.source === "google" && Boolean(event?.google);
   const [title, setTitle] = useState("");
   const [start, setStart] = useState("");
+  const [templateDuration, setTemplateDuration] = useState<number | null>(null);
   const [end, setEnd] = useState("");
   const [category, setCategory] = useState("travail");
   const [description, setDescription] = useState("");
@@ -114,6 +112,7 @@ export default function EventModal({
   useEffect(() => {
     if (!event) return;
     setTitle(event.title || "");
+    setTemplateDuration(null);
     setStart(toInputValue(event.start));
     setEnd(
       toInputValue(
@@ -284,6 +283,30 @@ export default function EventModal({
             {isEdit ? "Modifier l'événement" : "Nouvel événement"}
           </h2>
 
+          {!isEdit && !event?.title && (
+            <select
+              className="field mb-2 lg:hidden"
+              aria-label="Événement pré-enregistré"
+              value=""
+              disabled={!start}
+              onChange={(e) => {
+                const template = templates.find((item) => item.id === e.target.value);
+                if (!template) return;
+                setTitle(template.title);
+                setCategory(template.category);
+                setTemplateDuration(template.durationMin);
+                setEnd(templateEnd(start, template.durationMin));
+              }}
+            >
+              <option value="" disabled>Utiliser un événement pré-enregistré…</option>
+              {templates.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title} · {fmtDuration(item.durationMin)}
+                </option>
+              ))}
+            </select>
+          )}
+
           {!online && (
             <p className="mb-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-xs leading-snug text-amber-200">
               Hors ligne : ta modification est gardée sur le téléphone et partira
@@ -360,7 +383,11 @@ export default function EventModal({
               <input
                 type="datetime-local"
                 value={start}
-                onChange={(e) => setStart(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setStart(value);
+                  if (value && templateDuration) setEnd(templateEnd(value, templateDuration));
+                }}
                 className="field"
               />
             </label>
@@ -369,7 +396,10 @@ export default function EventModal({
               <input
                 type="datetime-local"
                 value={end}
-                onChange={(e) => setEnd(e.target.value)}
+                onChange={(e) => {
+                  setTemplateDuration(null);
+                  setEnd(e.target.value);
+                }}
                 className="field"
               />
             </label>
@@ -388,7 +418,7 @@ export default function EventModal({
                     {c}
                   </option>
                 ))}
-                {!CATEGORIES.includes(category) && (
+                {!CATEGORIES.some((value) => value === category) && (
                   <option value={category}>{category}</option>
                 )}
               </select>

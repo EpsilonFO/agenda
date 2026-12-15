@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { CalendarIcon } from "@/components/icons";
 import { useOnline } from "@/lib/connectivity";
+import EventTemplateSettings from "@/components/EventTemplateSettings";
 import LifeConfigEditor from "@/components/LifeConfigEditor";
 import GoogleCalendarSettings from "@/components/GoogleCalendarSettings";
 import NotificationSettings from "@/components/NotificationSettings";
@@ -42,6 +43,7 @@ export default function ReglagesPage() {
         </p>
       )}
 
+      <EventTemplateSettings online={online} />
       <LifeConfigEditor />
 
       <section id="google" className="glass min-w-0 rounded-3xl px-4 py-4 sm:px-5 sm:py-5">

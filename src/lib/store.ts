@@ -1,3 +1,4 @@
+import type { EventTemplate } from "./eventTemplates";
 import { promises as fs } from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -111,6 +112,10 @@ function collection<T extends { id: string; updatedAt: string }>(file: string) {
     },
   };
 }
+
+export const eventTemplates = collection<EventTemplate & { updatedAt: string }>(
+  path.join(DATA_DIR, "event-templates.json")
+);
 
 /* ---------------------------- Événements ---------------------------- */
 

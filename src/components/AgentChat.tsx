@@ -10,7 +10,7 @@ import { AgentChat as AgentChatState } from "@/lib/useAgentChat";
 import SessionDrawer from "@/components/SessionDrawer";
 
 /** Panneau de conversation (vue bureau, dans la barre latérale). */
-export default function AgentChat({ chat }: { chat: AgentChatState }) {
+export default function AgentChat({ chat, onSend }: { chat: AgentChatState; onSend: () => void }) {
   const [micError, setMicError] = useState<string | null>(null);
   const mic = useDictationField(chat.setInput);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -23,7 +23,8 @@ export default function AgentChat({ chat }: { chat: AgentChatState }) {
     // On envoie ce qui est affiché : le provisoire encore en cours de dictée
     // en fait partie.
     const text = mic.flush(chat.input).trim();
-    if (!text) return;
+    if (!text || chat.loading) return;
+    onSend();
     chat.send(text);
   }
 

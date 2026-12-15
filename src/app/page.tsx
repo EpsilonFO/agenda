@@ -26,6 +26,8 @@ import { useEvents } from "@/lib/useEvents";
 import type { EventPayload } from "@/lib/offline";
 import type { LifeConfig } from "@/lib/planner/config";
 import { fixedSportPreviews, previewsFreedBy } from "@/lib/fixedSports";
+import { DEFAULT_TEMPLATES, fmtDuration, type EventTemplate } from "@/lib/eventTemplates";
+import { useEventTemplates } from "@/lib/useEventTemplates";
 import { colorFor } from "@/lib/colors";
 
 const VIEW_OPTIONS = [
@@ -34,21 +36,7 @@ const VIEW_OPTIONS = [
   { value: 7, label: "7J" },
 ];
 
-/** Événements courants, à glisser depuis le panneau de gauche sur la grille. */
-type EventTemplate = DropTemplate & { category: string };
-const TEMPLATES: EventTemplate[] = [
-  { title: "Delos (présentiel)", category: "travail", durationMin: 240 },
-  { title: "Delos (distanciel)", category: "travail", durationMin: 240 },
-  { title: "Déjeuner", category: "repas", durationMin: 60 },
-  { title: "Trajet Orsay → Paris", category: "trajet", durationMin: 45 },
-  { title: "Trajet Paris → Orsay", category: "trajet", durationMin: 45 },
-].map((t) => ({ ...t, color: colorFor(t.category) }));
-
-function fmtDuration(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return h ? (m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`) : `${m} min`;
-}
+type ColoredTemplate = DropTemplate & EventTemplate;
 
 /** Copie créée d'un clic, au même créneau — mêmes règles que « Dupliquer »
  *  dans la fiche (sans id ni origine, cases décochées, pas de visio), et sans
@@ -80,7 +68,10 @@ export default function Home() {
     setModalPreviewId(previewId);
   }
   // Raccourci du panneau de gauche en cours de glisser-déposer.
-  const [draggingTemplate, setDraggingTemplate] = useState<EventTemplate | null>(null);
+  const { custom } = useEventTemplates();
+  const templates = [...DEFAULT_TEMPLATES, ...custom];
+  const [collapsed, setCollapsed] = useState(false);
+  const [draggingTemplate, setDraggingTemplate] = useState<ColoredTemplate | null>(null);
   const [councilOpen, setCouncilOpen] = useState(false);
   const pickedRef = useRef(false);
 
@@ -153,7 +144,7 @@ export default function Home() {
     }
   }
 
-  function dropTemplate(t: EventTemplate, start: Date) {
+  function dropTemplate(t: ColoredTemplate, start: Date) {
     store.saveEvent({
       title: t.title,
       start: toLocalIso(start),
@@ -411,35 +402,50 @@ export default function Home() {
               la durée prévue, au quart d'heure visé. Ici et pas dans une
               colonne à part : l'agenda garde toute sa largeur (en dessous de
               130 px par jour, il bascule en rendu compact). */}
-          <div className="glass grid grid-cols-2 gap-1.5 rounded-2xl p-2">
-            {TEMPLATES.map((t) => (
-              <div
-                key={t.title}
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = "copy";
-                  e.dataTransfer.setData("text/plain", t.title);
-                  setDraggingTemplate(t);
-                }}
-                onDragEnd={() => setDraggingTemplate(null)}
-                title={`Glisse sur l'agenda : ${t.title}, ${fmtDuration(t.durationMin)}`}
-                className={`relative cursor-grab select-none rounded-xl border border-line bg-white/[0.04] py-1.5 pl-3.5 pr-2 transition hover:bg-white/10 active:cursor-grabbing ${
-                  draggingTemplate?.title === t.title ? "opacity-50" : ""
-                }`}
-              >
-                <span
-                  className="absolute inset-y-1.5 left-1.5 w-1 rounded-full"
-                  style={{ backgroundColor: t.color }}
-                />
-                <div className="truncate text-xs font-semibold text-ink">{t.title}</div>
-                <div className="text-[11px] tabular-nums text-ink-faint">
-                  {fmtDuration(t.durationMin)}
-                </div>
+          <section className="glass shrink-0 rounded-2xl p-2">
+            <button
+              className="flex w-full items-center justify-between px-2 py-1 text-xs font-semibold text-ink-soft hover:text-ink"
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              Événements pré-enregistrés
+              <span aria-hidden>{collapsed ? "+" : "−"}</span>
+            </button>
+            {!collapsed && (
+              <div className="mt-1 grid max-h-[24vh] grid-cols-2 gap-1.5 overflow-y-auto">
+                {templates.map((item) => {
+                  const t = { ...item, color: colorFor(item.category) };
+                  return (
+                    <div
+                      key={t.id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "copy";
+                        e.dataTransfer.setData("text/plain", t.title);
+                        setDraggingTemplate(t);
+                      }}
+                      onDragEnd={() => setDraggingTemplate(null)}
+                      title={`Glisse sur l'agenda : ${t.title}, ${fmtDuration(t.durationMin)}`}
+                      className={`relative cursor-grab select-none rounded-xl border border-line bg-white/[0.04] py-1.5 pl-3.5 pr-2 transition hover:bg-white/10 active:cursor-grabbing ${
+                        draggingTemplate?.id === t.id ? "opacity-50" : ""
+                      }`}
+                    >
+                      <span
+                        className="absolute inset-y-1.5 left-1.5 w-1 rounded-full"
+                        style={{ backgroundColor: t.color }}
+                      />
+                      <div className="truncate text-xs font-semibold text-ink">{t.title}</div>
+                      <div className="text-[11px] tabular-nums text-ink-faint">
+                        {fmtDuration(t.durationMin)}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+            )}
+          </section>
           <div className="min-h-0 flex-1">
-            <AgentChat chat={chat} />
+            <AgentChat chat={chat} onSend={() => setCollapsed(true)} />
           </div>
         </aside>
       </div>
@@ -450,6 +456,7 @@ export default function Home() {
 
       {modalEvent && (
         <EventModal
+          templates={templates}
           event={modalEvent}
           online={store.online}
           onClose={() => openModal(null)}
