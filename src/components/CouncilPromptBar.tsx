@@ -2,7 +2,6 @@
 
 import { useRef, useEffect, useCallback } from "react";
 import MicButton from "@/components/MicButton";
-import { useDictationField } from "@/lib/useDictationField";
 import { useAutoGrow } from "@/lib/useAutoGrow";
 import { AgentChat as AgentChatState } from "@/lib/useAgentChat";
 import type { ChatMode } from "@/lib/agents";
@@ -20,8 +19,8 @@ interface Props {
  */
 export default function CouncilPromptBar({ chat, open, onClose }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const mic = useDictationField(chat.setInput);
-  useAutoGrow(textareaRef, mic.preview(chat.input));
+  const { mic } = chat;
+  useAutoGrow(textareaRef, chat.input);
   // Mode à rétablir si la séance est abandonnée sans être lancée.
   const fallbackModeRef = useRef<ChatMode>("josiane");
 
@@ -38,6 +37,7 @@ export default function CouncilPromptBar({ chat, open, onClose }: Props) {
 
   /** Fermeture sans lancer le conseil : le panneau repart sur Josiane. */
   const cancel = useCallback(() => {
+    chat.mic.cancel();
     chat.setMode(fallbackModeRef.current);
     onClose();
   }, [chat, onClose]);
@@ -54,12 +54,12 @@ export default function CouncilPromptBar({ chat, open, onClose }: Props) {
 
   /** Lancement : on reste en mode conseil pour voir le plan arriver. */
   function submit() {
-    // On envoie ce qui est affiché : le provisoire encore en cours de dictée
-    // en fait partie.
-    const text = mic.flush(chat.input).trim();
-    if (!text) return;
-    chat.send(text);
-    onClose();
+    if (chat.loading || chat.offline) return;
+    mic.finish((text) => {
+      if (!text) return;
+      chat.send(text);
+      onClose();
+    });
   }
 
   if (!open) return null;
@@ -105,17 +105,14 @@ export default function CouncilPromptBar({ chat, open, onClose }: Props) {
           Quoi de prévu semaine pro ?
         </h2>
 
+        {mic.error && <p role="alert" className="mb-2 text-sm text-red-300">{mic.error}</p>}
         {/* Grande barre de prompt */}
         <div className="glass-strong flex items-end gap-3 rounded-4xl p-3 pl-4">
-          <MicButton
-            onText={mic.onText}
-            onInterim={mic.onInterim}
-            onError={() => {}}
-          />
+          <MicButton mic={mic} />
           <textarea
             ref={textareaRef}
-            value={mic.preview(chat.input)}
-            onChange={(e) => mic.onChange(e.target.value)}
+            value={chat.input}
+            onChange={(e) => chat.setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -133,7 +130,7 @@ export default function CouncilPromptBar({ chat, open, onClose }: Props) {
           />
           <button
             onClick={submit}
-            disabled={chat.offline || chat.loading || !mic.preview(chat.input).trim()}
+            disabled={chat.offline || chat.loading || mic.busy || (!chat.input.trim() && mic.status !== "recording")}
             className="btn-primary h-12 w-12 shrink-0 rounded-2xl px-0 text-xl"
             aria-label="Lancer le conseil"
           >

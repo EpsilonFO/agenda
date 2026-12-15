@@ -1,6 +1,7 @@
 "use client";
 
 import { Dispatch, SetStateAction, useCallback, useEffect, useState } from "react";
+import { useDictation } from "./useDictation";
 import type { WeekPlan, ChatHistoryEntry, Session } from "@/lib/types";
 import { toLocalIso } from "@/lib/dates";
 import { AGENT_ORDER, type ChatMode } from "@/lib/agents";
@@ -45,6 +46,7 @@ export type AgentChat = {
   startCouncil: () => void;
   messages: ChatMsg[];
   input: string;
+  mic: ReturnType<typeof useDictation>;
   loading: boolean;
   setInput: Dispatch<SetStateAction<string>>;
   send: (text?: string) => Promise<void>;
@@ -61,6 +63,7 @@ export function useAgentChat(onChanged: () => void): AgentChat {
   const [convos, setConvos] = useState<Record<ChatMode, ChatMsg[]>>(initialConvos);
   const [mode, setMode] = useState<ChatMode>("josiane");
   const [input, setInput] = useState("");
+  const mic = useDictation(input, setInput, mode);
   const [loading, setLoading] = useState(false);
   const [sessionIds, setSessionIds] = useState<Partial<Record<ChatMode, string>>>({});
   const [activeSessions, setActiveSessions] = useState<Partial<Record<ChatMode, Session>>>({});
@@ -348,6 +351,7 @@ export function useAgentChat(onChanged: () => void): AgentChat {
     startCouncil,
     messages: convos[mode],
     input,
+    mic,
     loading,
     setInput,
     send,

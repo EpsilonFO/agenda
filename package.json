@@ -15,7 +15,6 @@
     "reset": "node -e \"const fs=require('fs');const events=JSON.parse(fs.readFileSync('data/events.json','utf8'));const kept=events.filter(e=>e.source!=='plan');fs.writeFileSync('data/events.json',JSON.stringify(kept,null,2));fs.writeFileSync('data/plans.json','[]');console.log('events :',events.length,'→',kept.length,'| plans vidés');\""
   },
   "dependencies": {
-    "@xenova/transformers": "^2.17.2",
     "next": "^14.2.35",
     "providall": "github:EpsilonFO/providall#v0.2.0",
     "react": "18.3.1",

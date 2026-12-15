@@ -1,56 +1,23 @@
 "use client";
 
-import { useEffect } from "react";
-import { useDictation } from "@/lib/useDictation";
+import type { useDictation } from "@/lib/useDictation";
 
-/**
- * Bouton micro : dictée vocale en direct.
- * `onInterim` reçoit le texte encore provisoire (aperçu au fil de la parole),
- * `onText` les segments définitifs. Voir `useDictationField` pour le branchement
- * sur un champ contrôlé.
- */
-export default function MicButton({
-  onText,
-  onInterim,
-  onError,
-}: {
-  onText: (text: string) => void;
-  onInterim?: (text: string) => void;
-  onError?: (message: string | null) => void;
-}) {
-  const { status, progress, error, supported, engine, modelReady, toggle } =
-    useDictation(onText, onInterim);
-
-  // Remonte les erreurs éventuelles au parent (barre d'info).
-  useEffect(() => {
-    onError?.(error);
-  }, [error, onError]);
-
-  if (!supported) return null;
-
-  const busy = status === "loading" || status === "transcribing";
+export default function MicButton({ mic }: { mic: ReturnType<typeof useDictation> }) {
+  const { status, toggle, busy } = mic;
   const recording = status === "recording";
-  // Sur le repli Whisper, le modèle se charge pendant qu'on parle : sans ce
-  // compteur, les premières secondes passent pour une panne.
-  const warming = recording && engine === "whisper" && !modelReady;
-
-  const title = warming
-    ? `Dictée en cours — chargement du modèle vocal… ${progress || 0}%`
-    : status === "recording"
-      ? "Arrêter la dictée"
-      : status === "loading"
-      ? `Chargement du modèle vocal… ${progress || 0}%`
-      : status === "transcribing"
-        ? "Transcription en cours…"
-        : engine === "speech"
-          ? "Dicter (temps réel)"
-          : "Dicter (Whisper local)";
+  const title = {
+    idle: "Dicter avec Voxtral",
+    connecting: "Connexion à Voxtral… Cliquer pour annuler",
+    recording: "Arrêter la dictée",
+    finishing: "Fin de la transcription…",
+  }[status];
 
   return (
     <button
       type="button"
       onClick={toggle}
-      disabled={busy}
+      disabled={status === "finishing"}
+      aria-pressed={recording}
       title={title}
       aria-label={title}
       className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-all duration-200 ease-out active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/[0.45] ${
@@ -63,11 +30,6 @@ export default function MicButton({
     >
       {busy ? (
         <span className="h-4 w-4 animate-spin-soft rounded-full border-2 border-brand/30 border-t-brand" />
-      ) : warming ? (
-        // Le modèle arrive : on montre l'avancement plutôt qu'un carré muet.
-        <span className="text-[9px] font-semibold tabular-nums text-brand-ink">
-          {progress || 0}%
-        </span>
       ) : recording ? (
         // Carré "stop"
         <span className="h-3 w-3 rounded-[3px] bg-brand-ink" />

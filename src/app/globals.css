@@ -269,7 +269,7 @@ body {
   animation: twinkle 2.4s ease-in-out infinite;
 }
 
-/* Rotation douce (chargement du modèle Whisper). */
+/* Rotation douce (connexion à Voxtral). */
 @keyframes spin-soft {
   to {
     transform: rotate(360deg);

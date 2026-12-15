@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import ChatMessages from "@/components/ChatMessages";
 import MicButton from "@/components/MicButton";
-import { useDictationField } from "@/lib/useDictationField";
 import { useAutoGrow } from "@/lib/useAutoGrow";
 import ChatModeSwitcher, { chatModeInfo } from "@/components/ChatModeSwitcher";
 import SessionDrawer from "@/components/SessionDrawer";
@@ -16,7 +15,7 @@ import type { AgentChat } from "@/lib/useAgentChat";
 export default function ChatSheet({
   chat,
   open,
-  onClose,
+  onClose: dismiss,
   showSwitcher = false,
   header,
 }: {
@@ -29,9 +28,12 @@ export default function ChatSheet({
   header?: { title: string; subtitle: string; color: string };
 }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const [micError, setMicError] = useState<string | null>(null);
-  const mic = useDictationField(chat.setInput);
-  useAutoGrow(inputRef, mic.preview(chat.input));
+  const { mic } = chat;
+  function onClose() {
+    mic.cancel();
+    dismiss();
+  }
+  useAutoGrow(inputRef, chat.input);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const info = header ?? chatModeInfo(chat.mode);
 
@@ -49,11 +51,11 @@ export default function ChatSheet({
   if (!open) return null;
 
   function submit() {
-    // On envoie ce qui est affiché : le provisoire encore en cours de dictée
-    // en fait partie.
-    const text = mic.flush(chat.input).trim();
-    if (!text) return;
-    chat.send(text);
+    if (chat.loading || chat.offline) return;
+    mic.finish((text) => {
+      if (!text) return;
+      chat.send(text);
+    });
   }
 
   return (
@@ -141,9 +143,9 @@ export default function ChatSheet({
         <ChatMessages chat={chat} />
 
         <div className="border-t border-line p-3">
-          {micError && (
+          {mic.error && (
             <p className="mb-2 px-1 text-[11px] font-medium text-red-500">
-              {micError}
+              {mic.error}
             </p>
           )}
           {chat.offline && (
@@ -152,15 +154,11 @@ export default function ChatSheet({
             </p>
           )}
           <div className="flex items-end gap-2">
-            <MicButton
-              onText={mic.onText}
-              onInterim={mic.onInterim}
-              onError={setMicError}
-            />
+            <MicButton mic={mic} />
             <textarea
               ref={inputRef}
-              value={mic.preview(chat.input)}
-              onChange={(e) => mic.onChange(e.target.value)}
+              value={chat.input}
+              onChange={(e) => chat.setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -176,7 +174,7 @@ export default function ChatSheet({
             />
             <button
               onClick={submit}
-              disabled={chat.offline || chat.loading || !mic.preview(chat.input).trim()}
+              disabled={chat.offline || chat.loading || mic.busy || (!chat.input.trim() && mic.status !== "recording")}
               className="btn-primary h-10 w-11 px-0 text-base"
               aria-label="Envoyer"
             >

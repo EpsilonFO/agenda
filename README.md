@@ -19,18 +19,9 @@ choisissent avec une seule variable d'environnement (voir
   qui reste une surface opaque et lisible ; accent teal→cyan uniforme, ligne
   « maintenant » en temps réel, micro-interactions soignées. Événements de
   l'agenda en pastilles **opaques**. Police Manrope. Sans emoji dans l'UI.
-- **Dictée vocale en direct** : le bouton micro écrit les mots dans le champ
-  au fil de la parole. Deux moteurs, choisis automatiquement :
-  l'**API Web Speech** du navigateur quand elle existe (Chrome, Edge, Safari,
-  iOS) — instantanée, rien à télécharger, mais l'audio passe par le service de
-  reconnaissance du navigateur ; sinon **Whisper en local** via
-  [transformers.js](https://github.com/xenova/transformers.js) (Firefox, ou si
-  le moteur navigateur échoue) — aucune donnée envoyée. L'inférence tourne
-  dans un **Web Worker** (la page ne gèle jamais) et l'audio est découpé en
-  segments d'environ 8 s, coupés sur un creux d'énergie puis figés une fois
-  pour toutes : le coût d'une passe reste constant, même sur une longue dictée.
-  Reste que Whisper en WASM mono-thread trotte derrière la parole — pour du
-  vrai temps réel, Chrome ou Safari.
+- **Dictée vocale en direct** avec Voxtral. Le navigateur envoie le son du
+  micro à Mistral et ajoute la transcription française au message en cours.
+  Le bouton d’envoi attend les derniers mots avant de transmettre le message.
 - **Barre de prompt** ancrée en bas de l'écran sur mobile, dépliable en une
   feuille de conversation.
 - **Hors ligne (PWA)** : dans le métro ou sans réseau, l'agenda s'ouvre et
@@ -148,16 +139,11 @@ le même prix.
 | `LLM_MAX_TOKENS`            | défaut du modèle      | Plafond de sortie                           |
 | `LLM_TIMEOUT_MS`            | `600000`              | Timeout d'un appel                          |
 | `LLM_DEBUG`                 | —                     | `1` : journalise chaque appel (modèle, jetons, coût) |
-| `NEXT_PUBLIC_SPEECH_LANG`   | `fr-FR`               | Langue du moteur vocal du navigateur        |
-| `NEXT_PUBLIC_WHISPER_MODEL` | `Xenova/whisper-base` | Modèle Whisper local (dictée, repli)        |
-| `NEXT_PUBLIC_WHISPER_LANG`  | `french`              | Langue de transcription Whisper             |
+| `MISTRAL_API_KEY` | — | Clé serveur pour la dictée Voxtral en direct |
 
-> La dictée demande l'accès au micro. Sur le moteur navigateur il n'y a rien à
-> télécharger. Sur le repli Whisper, le modèle est récupéré au premier usage
-> (~150 Mo pour `whisper-base`) puis mis en cache : `whisper-tiny` (~75 Mo) est
-> plus rapide, `whisper-small` plus précis. Sur Firefox — seul navigateur sans
-> API Web Speech — c'est toujours Whisper qui s'exécute : si le texte traîne
-> trop, `Xenova/whisper-tiny` est le levier le plus direct.
+La dictée nécessite une connexion, HTTPS (ou localhost) et l’accès au micro.
+Après avoir renseigné la clé dans `.env.local`, redémarre le serveur.
+Le navigateur reçoit uniquement un jeton temporaire via `POST /api/voxtral`.
 
 ## 🧱 Architecture
 
@@ -191,8 +177,7 @@ src/
     ├── offline.ts            # cache local et file d'écritures hors ligne
     ├── connectivity.ts       # état en ligne / hors ligne partagé
     ├── colors.ts             # couleurs par catégorie (serveur ET navigateur)
-    ├── useDictation.ts       # moteurs vocaux : Web Speech + repli Whisper
-    ├── whisper.worker.ts     # inférence Whisper, hors thread principal
+    ├── useDictation.ts       # dictée Voxtral en direct
     ├── useDictationField.ts  # aperçu en direct dans un champ contrôlé
     └── types.ts
 ```

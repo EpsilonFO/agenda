@@ -3,7 +3,6 @@
 import { useRef, useState } from "react";
 import ChatMessages from "@/components/ChatMessages";
 import MicButton from "@/components/MicButton";
-import { useDictationField } from "@/lib/useDictationField";
 import { useAutoGrow } from "@/lib/useAutoGrow";
 import ChatModeSwitcher, { chatModeInfo } from "@/components/ChatModeSwitcher";
 import { AgentChat as AgentChatState } from "@/lib/useAgentChat";
@@ -11,21 +10,20 @@ import SessionDrawer from "@/components/SessionDrawer";
 
 /** Panneau de conversation (vue bureau, dans la barre latérale). */
 export default function AgentChat({ chat, onSend }: { chat: AgentChatState; onSend: () => void }) {
-  const [micError, setMicError] = useState<string | null>(null);
-  const mic = useDictationField(chat.setInput);
+  const { mic } = chat;
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  useAutoGrow(inputRef, mic.preview(chat.input));
+  useAutoGrow(inputRef, chat.input);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
   const info = chatModeInfo(chat.mode);
 
   function submit() {
-    // On envoie ce qui est affiché : le provisoire encore en cours de dictée
-    // en fait partie.
-    const text = mic.flush(chat.input).trim();
-    if (!text || chat.loading) return;
-    onSend();
-    chat.send(text);
+    if (chat.loading || chat.offline) return;
+    mic.finish((text) => {
+      if (!text) return;
+      onSend();
+      chat.send(text);
+    });
   }
 
   return (
@@ -83,9 +81,9 @@ export default function AgentChat({ chat, onSend }: { chat: AgentChatState; onSe
       <ChatMessages chat={chat} />
 
       <div className="border-t border-line bg-white/[0.04] p-3">
-        {micError && (
+        {mic.error && (
           <p className="mb-2 px-1 text-[11px] font-medium text-red-500">
-            {micError}
+            {mic.error}
           </p>
         )}
         {chat.offline && (
@@ -95,15 +93,11 @@ export default function AgentChat({ chat, onSend }: { chat: AgentChatState; onSe
           </p>
         )}
         <div className="flex items-end gap-2">
-          <MicButton
-            onText={mic.onText}
-            onInterim={mic.onInterim}
-            onError={setMicError}
-          />
+          <MicButton mic={mic} />
           <textarea
             ref={inputRef}
-            value={mic.preview(chat.input)}
-            onChange={(e) => mic.onChange(e.target.value)}
+            value={chat.input}
+            onChange={(e) => chat.setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -121,7 +115,7 @@ export default function AgentChat({ chat, onSend }: { chat: AgentChatState; onSe
           />
           <button
             onClick={submit}
-            disabled={chat.offline || chat.loading || !mic.preview(chat.input).trim()}
+            disabled={chat.offline || chat.loading || mic.busy || (!chat.input.trim() && mic.status !== "recording")}
             className="btn-primary h-10 w-11 px-0 text-base"
             aria-label="Envoyer"
           >

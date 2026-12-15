@@ -6,15 +6,6 @@ const nextConfig = {
     // au boot du serveur (voir ce fichier pour le détail).
     instrumentationHook: true,
   },
-  webpack: (config) => {
-    // transformers.js (Whisper local) : ignorer les modules Node côté navigateur.
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      sharp$: false,
-      "onnxruntime-node$": false,
-    };
-    return config;
-  },
   async headers() {
     return [
       {

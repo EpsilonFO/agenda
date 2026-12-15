@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import MicButton from "@/components/MicButton";
-import { useDictationField } from "@/lib/useDictationField";
 import { useAutoGrow } from "@/lib/useAutoGrow";
 import ChatSheet from "@/components/ChatSheet";
 import { AgentChat as AgentChatState } from "@/lib/useAgentChat";
@@ -14,18 +13,17 @@ import { AgentChat as AgentChatState } from "@/lib/useAgentChat";
  */
 export default function MobileAgentBar({ chat }: { chat: AgentChatState }) {
   const [open, setOpen] = useState(false);
-  const [micError, setMicError] = useState<string | null>(null);
   const barInputRef = useRef<HTMLTextAreaElement>(null);
-  const mic = useDictationField(chat.setInput);
-  useAutoGrow(barInputRef, mic.preview(chat.input));
+  const { mic } = chat;
+  useAutoGrow(barInputRef, chat.input);
 
   function submit() {
-    // On envoie ce qui est affiché : le provisoire encore en cours de dictée
-    // en fait partie.
-    const text = mic.flush(chat.input).trim();
-    if (!text) return;
-    chat.send(text);
-    setOpen(true);
+    if (chat.loading || chat.offline) return;
+    mic.finish((text) => {
+      if (!text) return;
+      chat.send(text);
+      setOpen(true);
+    });
   }
 
   // Sans réseau, les agents ne peuvent rien faire : la barre le dit et se
@@ -52,9 +50,9 @@ export default function MobileAgentBar({ chat }: { chat: AgentChatState }) {
         }`}
         style={{ bottom: "calc(3.75rem + env(safe-area-inset-bottom))" }}
       >
-        {micError && (
+        {mic.error && (
           <p className="mb-2 px-1 text-[11px] font-medium text-red-500">
-            {micError}
+            {mic.error}
           </p>
         )}
         {offline && (
@@ -64,15 +62,11 @@ export default function MobileAgentBar({ chat }: { chat: AgentChatState }) {
           </p>
         )}
         <div className="flex items-end gap-2">
-          <MicButton
-            onText={mic.onText}
-            onInterim={mic.onInterim}
-            onError={setMicError}
-          />
+          <MicButton mic={mic} />
           <textarea
             ref={barInputRef}
-            value={mic.preview(chat.input)}
-            onChange={(e) => mic.onChange(e.target.value)}
+            value={chat.input}
+            onChange={(e) => chat.setInput(e.target.value)}
             onFocus={() => setOpen(true)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -89,7 +83,7 @@ export default function MobileAgentBar({ chat }: { chat: AgentChatState }) {
           />
           <button
             onClick={submit}
-            disabled={offline || chat.loading || !mic.preview(chat.input).trim()}
+            disabled={offline || chat.loading || mic.busy || (!chat.input.trim() && mic.status !== "recording")}
             className="btn-primary h-10 w-11 px-0 text-base"
             aria-label="Envoyer"
           >
