@@ -190,7 +190,7 @@ export default function EventModal({
   }
 
   function save() {
-    if (!title.trim() || !start || !end) return;
+    if (saving || !title.trim() || !start || !end) return;
     const payload: EventPayload = {
       title: title.trim(),
       start: toLocalIso(new Date(start)),
@@ -270,369 +270,379 @@ export default function EventModal({
       onClick={onClose}
     >
       <div
-        className="glass-strong animate-scale-in max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-4xl p-6 sm:rounded-4xl"
+        className="glass-strong animate-scale-in flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-4xl sm:rounded-4xl [&_.field]:px-3 [&_.field]:py-1.5 [&_.field-label]:mb-1 sm:[&_.field]:text-[13px] [&_button.btn-ghost]:px-3 [&_button.btn-ghost]:py-2 [&_.btn-primary]:px-3 [&_.btn-primary]:py-2"
         onClick={(e) => e.stopPropagation()}
-        style={{ paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing) return;
+          if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) return;
+          e.preventDefault();
+          if (!e.repeat) save();
+        }}
       >
-        <h2 className="mb-5 font-display text-lg font-bold tracking-tight text-ink">
-          {isEdit ? "Modifier l'événement" : "Nouvel événement"}
-        </h2>
+        <div className="overflow-y-auto px-5 pt-4">
+          <h2 className="mb-2 font-display text-base font-bold tracking-tight text-ink">
+            {isEdit ? "Modifier l'événement" : "Nouvel événement"}
+          </h2>
 
-        {!online && (
-          <p className="mb-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-snug text-amber-200">
-            Hors ligne : ta modification est gardée sur le téléphone et partira
-            dès le retour du réseau.
-          </p>
-        )}
+          {!online && (
+            <p className="mb-2 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-xs leading-snug text-amber-200">
+              Hors ligne : ta modification est gardée sur le téléphone et partira
+              dès le retour du réseau.
+            </p>
+          )}
 
-        {online && event.pendingSync && (
-          <p className="mb-4 rounded-2xl border border-line bg-white/[0.04] px-3.5 py-2.5 text-xs leading-snug text-ink-soft">
-            Modification faite hors ligne, en attente d&apos;envoi au serveur.
-          </p>
-        )}
+          {online && event.pendingSync && (
+            <p className="mb-2 rounded-2xl border border-line bg-white/[0.04] px-3.5 py-2 text-xs leading-snug text-ink-soft">
+              Modification faite hors ligne, en attente d&apos;envoi au serveur.
+            </p>
+          )}
 
-        {isGoogle && (
-          <div className="mb-4 rounded-2xl border border-line bg-white/[0.04] px-3.5 py-3 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-ink">Google Calendar</span>
-              {event.google?.htmlLink && (
-                <a
-                  href={event.google.htmlLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-medium text-brand hover:underline"
-                >
-                  Ouvrir dans Google
-                </a>
+          {isGoogle && (
+            <div className="mb-2 rounded-2xl border border-line bg-white/[0.04] px-3.5 py-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink">Google Calendar</span>
+                {event.google?.htmlLink && (
+                  <a
+                    href={event.google.htmlLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-brand hover:underline"
+                  >
+                    Ouvrir dans Google
+                  </a>
+                )}
+              </div>
+              {organizer && (
+                <p className="mt-1 text-ink-soft">
+                  Organisé par {organizer.displayName || organizer.email}
+                  {organizer.self ? " (toi)" : ""}
+                </p>
+              )}
+              {myResponse && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-ink-faint">
+                    Ta réponse{online ? "" : " (connexion requise)"} :
+                  </span>
+                  {(["accepted", "tentative", "declined"] as AttendeeResponse[]).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => rsvp(r)}
+                      disabled={saving || !online}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold capitalize transition disabled:opacity-50 ${
+                        myResponse === r
+                          ? "border-brand/60 bg-brand/15 text-brand"
+                          : "border-line text-ink-soft hover:bg-white/10 hover:text-ink"
+                      }`}
+                    >
+                      {RESPONSE_LABEL[r]}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
-            {organizer && (
-              <p className="mt-1 text-ink-soft">
-                Organisé par {organizer.displayName || organizer.email}
-                {organizer.self ? " (toi)" : ""}
-              </p>
-            )}
-            {myResponse && (
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-ink-faint">
-                  Ta réponse{online ? "" : " (connexion requise)"} :
-                </span>
-                {(["accepted", "tentative", "declined"] as AttendeeResponse[]).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => rsvp(r)}
-                    disabled={saving || !online}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold capitalize transition disabled:opacity-50 ${
-                      myResponse === r
-                        ? "border-brand/60 bg-brand/15 text-brand"
-                        : "border-line text-ink-soft hover:bg-white/10 hover:text-ink"
-                    }`}
-                  >
-                    {RESPONSE_LABEL[r]}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        <label className="mb-3 block">
-          <span className="field-label">Titre</span>
-          <input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Ex : Point équipe"
-            className="field"
-          />
-        </label>
-
-        <div className="mb-3 grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className="field-label">Début</span>
-            <input
-              type="datetime-local"
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-              className="field"
-            />
-          </label>
-          <label className="block">
-            <span className="field-label">Fin</span>
-            <input
-              type="datetime-local"
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-              className="field"
-            />
-          </label>
-        </div>
-
-        <div className="mb-3 grid grid-cols-2 gap-3">
-          <label className="block">
-            <span className="field-label">Catégorie</span>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="field"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-              {!CATEGORIES.includes(category) && (
-                <option value={category}>{category}</option>
-              )}
-            </select>
-          </label>
-          <label className="block">
-            <span className="field-label">Lieu</span>
-            <input
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Optionnel"
-              className="field"
-            />
-          </label>
-        </div>
-
-        <label className="mb-3 block">
-          <span className="field-label">Notes</span>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={2}
-            placeholder="Optionnel"
-            className="field resize-none"
-          />
-        </label>
-
-        {/* Liens repérés dans les notes ou le lieu : un lien de réunion se
-            clique, il ne se copie-colle pas. */}
-        {links.length > 0 && (
-          <div className="-mt-1 mb-3 flex flex-wrap gap-1.5">
-            {links.map((l) => (
-              <a
-                key={l.url}
-                href={l.url}
-                target="_blank"
-                rel="noreferrer"
-                title={l.url}
-                className={`inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
-                  l.meeting
-                    ? "border-brand/50 bg-brand/15 text-brand hover:bg-brand/25"
-                    : "border-line bg-white/[0.05] text-ink-soft hover:bg-white/10 hover:text-ink"
-                }`}
-              >
-                {l.meeting ? <VideoIcon size={13} /> : <LinkIcon size={13} />}
-                <span className="truncate">
-                  {l.meeting ? `Rejoindre · ${l.host}` : l.label}
-                </span>
-              </a>
-            ))}
-          </div>
-        )}
-
-        {/* Checklist : ce qu'il faut penser à faire PENDANT l'événement, plutôt
-            qu'un événement voisin à caser à une heure précise. */}
-        <div className="mb-3">
-          <span className="field-label">À faire pendant</span>
-          {checklist.length > 0 && (
-            <ul className="mb-2 flex flex-col gap-1.5">
-              {checklist.map((item, i) => (
-                <li
-                  key={item.id}
-                  className="flex items-center gap-2 rounded-xl border border-line bg-white/[0.04] px-2.5 py-1.5"
-                >
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={item.done}
-                    aria-label={item.done ? "Décocher" : "Cocher"}
-                    onClick={() =>
-                      setChecklist((list) =>
-                        list.map((it, j) => (j === i ? { ...it, done: !it.done } : it))
-                      )
-                    }
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                      item.done
-                        ? "border-brand/60 bg-brand/25 text-brand"
-                        : "border-line-strong text-transparent hover:bg-white/10"
-                    }`}
-                  >
-                    <CheckIcon size={12} />
-                  </button>
-                  <input
-                    value={item.text}
-                    onChange={(e) =>
-                      setChecklist((list) =>
-                        list.map((it, j) => (j === i ? { ...it, text: e.target.value } : it))
-                      )
-                    }
-                    className={`min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-faint ${
-                      item.done ? "text-ink-faint line-through" : "text-ink"
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setChecklist((list) => list.filter((_, j) => j !== i))}
-                    aria-label="Retirer"
-                    className="shrink-0 rounded-lg px-1.5 py-0.5 text-ink-faint transition hover:bg-red-500/10 hover:text-red-300"
-                  >
-                    ×
-                  </button>
-                </li>
-              ))}
-            </ul>
           )}
-          <div className="flex gap-2">
-            <input
-              value={checklistDraft}
-              onChange={(e) => setChecklistDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addChecklistItem();
-                }
-              }}
-              placeholder="Ex : appeler Ismael"
-              className="field min-w-0 flex-1"
-            />
-            <button
-              type="button"
-              onClick={addChecklistItem}
-              disabled={!checklistDraft.trim()}
-              className="btn-ghost shrink-0 disabled:opacity-40"
-            >
-              Ajouter
-            </button>
-          </div>
-          <span className="mt-1 block text-[11px] leading-snug text-ink-faint">
-            Les cases encore à cocher remontent dans le rappel de l&apos;événement.
-          </span>
-        </div>
 
-        {canInvite && (
-          <label className="mb-3 block">
-            <span className="field-label">Invités</span>
+          <label className="mb-2 block">
+            <span className="field-label">Titre</span>
             <input
-              value={attendeesText}
-              onChange={(e) => setAttendeesText(e.target.value)}
-              placeholder="emails séparés par des virgules"
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ex : Point équipe"
               className="field"
-              inputMode="email"
-              autoCapitalize="none"
             />
-            {inviteAccounts.length > 1 ? (
-              <span className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-faint">
-                <span className="shrink-0">Invitation envoyée depuis</span>
-                <select
-                  value={effectiveInviteAccount?.id || ""}
-                  onChange={(e) => setInviteAccountId(e.target.value)}
-                  className="field !py-1 text-xs"
-                >
-                  {inviteAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.email}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            ) : (
-              <span className="mt-1 block text-[11px] leading-snug text-ink-faint">
-                {pendingEmails.length > 0
-                  ? `Une invitation Google Calendar leur sera envoyée depuis ${effectiveInviteAccount?.email}.`
-                  : `Ajoute des emails pour envoyer une invitation Google Calendar (depuis ${effectiveInviteAccount?.email}).`}
-              </span>
-            )}
           </label>
-        )}
 
-        {(canInvite || meetUri) && (
-          <div className="mb-3 rounded-2xl border border-line bg-white/[0.03] px-3.5 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <label className="flex items-center gap-2.5 text-sm text-ink">
-                <input
-                  type="checkbox"
-                  checked={visio}
-                  disabled={!canInvite}
-                  onChange={(e) => setVisio(e.target.checked)}
-                  className="h-4 w-4 shrink-0 accent-brand disabled:opacity-40"
-                />
-                <span className="font-medium">Visio Google Meet</span>
-              </label>
-              {meetUri && (
+          <div className="mb-2 grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="field-label">Début</span>
+              <input
+                type="datetime-local"
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+                className="field"
+              />
+            </label>
+            <label className="block">
+              <span className="field-label">Fin</span>
+              <input
+                type="datetime-local"
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+                className="field"
+              />
+            </label>
+          </div>
+
+          <div className="mb-2 grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="field-label">Catégorie</span>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="field"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+                {!CATEGORIES.includes(category) && (
+                  <option value={category}>{category}</option>
+                )}
+              </select>
+            </label>
+            <label className="block">
+              <span className="field-label">Lieu</span>
+              <input
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Optionnel"
+                className="field"
+              />
+            </label>
+          </div>
+
+          <label className="mb-2 block">
+            <span className="field-label">Notes</span>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+              placeholder="Optionnel"
+              className="field block resize-none"
+            />
+          </label>
+
+          {/* Liens repérés dans les notes ou le lieu : un lien de réunion se
+              clique, il ne se copie-colle pas. */}
+          {links.length > 0 && (
+            <div className="-mt-1 mb-2 flex flex-wrap gap-1.5">
+              {links.map((l) => (
                 <a
-                  href={meetUri}
+                  key={l.url}
+                  href={l.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="shrink-0 text-xs font-semibold text-brand hover:underline"
+                  title={l.url}
+                  className={`inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition ${
+                    l.meeting
+                      ? "border-brand/50 bg-brand/15 text-brand hover:bg-brand/25"
+                      : "border-line bg-white/[0.05] text-ink-soft hover:bg-white/10 hover:text-ink"
+                  }`}
                 >
-                  Rejoindre
+                  {l.meeting ? <VideoIcon size={13} /> : <LinkIcon size={13} />}
+                  <span className="truncate">
+                    {l.meeting ? `Rejoindre · ${l.host}` : l.label}
+                  </span>
                 </a>
-              )}
+              ))}
+            </div>
+          )}
+
+          {/* Checklist : ce qu'il faut penser à faire PENDANT l'événement, plutôt
+              qu'un événement voisin à caser à une heure précise. */}
+          <div className="mb-2">
+            <span className="field-label">À faire pendant</span>
+            {checklist.length > 0 && (
+              <ul className="mb-2 flex flex-col gap-1.5">
+                {checklist.map((item, i) => (
+                  <li
+                    key={item.id}
+                    className="flex items-center gap-2 rounded-xl border border-line bg-white/[0.04] px-2.5 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={item.done}
+                      aria-label={item.done ? "Décocher" : "Cocher"}
+                      onClick={() =>
+                        setChecklist((list) =>
+                          list.map((it, j) => (j === i ? { ...it, done: !it.done } : it))
+                        )
+                      }
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                        item.done
+                          ? "border-brand/60 bg-brand/25 text-brand"
+                          : "border-line-strong text-transparent hover:bg-white/10"
+                      }`}
+                    >
+                      <CheckIcon size={12} />
+                    </button>
+                    <input
+                      value={item.text}
+                      onChange={(e) =>
+                        setChecklist((list) =>
+                          list.map((it, j) => (j === i ? { ...it, text: e.target.value } : it))
+                        )
+                      }
+                      className={`min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-faint ${
+                        item.done ? "text-ink-faint line-through" : "text-ink"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setChecklist((list) => list.filter((_, j) => j !== i))}
+                      aria-label="Retirer"
+                      className="shrink-0 rounded-lg px-1.5 py-0.5 text-ink-faint transition hover:bg-red-500/10 hover:text-red-300"
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex gap-2">
+              <input
+                value={checklistDraft}
+                onChange={(e) => setChecklistDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    addChecklistItem();
+                  }
+                }}
+                placeholder="Ex : appeler Ismael"
+                className="field min-w-0 flex-1"
+              />
+              <button
+                type="button"
+                onClick={addChecklistItem}
+                disabled={!checklistDraft.trim()}
+                className="btn-ghost shrink-0 disabled:opacity-40"
+              >
+                Ajouter
+              </button>
             </div>
             <span className="mt-1 block text-[11px] leading-snug text-ink-faint">
-              {meetUri ? (
-                <span className="break-all">{meetUri}</span>
-              ) : visio ? (
-                "Google crée le lien et le joint à l'événement — il part dans l'invitation des participants."
-              ) : (
-                "Un vrai lien Meet, créé par Google Calendar et envoyé avec l'invitation."
-              )}
+              Les cases encore à cocher remontent dans le rappel de l&apos;événement.
             </span>
           </div>
-        )}
 
-        {attendeeList.length > 0 && (
-          <div className="mb-4 rounded-2xl border border-line bg-white/[0.03] px-3.5 py-2.5">
-            <div className="mb-1.5 flex items-center justify-between text-[11px]">
-              <span className="font-semibold uppercase tracking-wide text-ink-soft">
-                {isGoogle ? "Participants" : "Réponses"}
+          {canInvite && (
+            <label className="mb-2 block">
+              <span className="field-label">Invités</span>
+              <input
+                value={attendeesText}
+                onChange={(e) => setAttendeesText(e.target.value)}
+                placeholder="emails séparés par des virgules"
+                className="field"
+                inputMode="email"
+                autoCapitalize="none"
+              />
+              {inviteAccounts.length > 1 ? (
+                <span className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-faint">
+                  <span className="shrink-0">Invitation envoyée depuis</span>
+                  <select
+                    value={effectiveInviteAccount?.id || ""}
+                    onChange={(e) => setInviteAccountId(e.target.value)}
+                    className="field !py-1 text-xs"
+                  >
+                    {inviteAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.email}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              ) : (
+                <span className="mt-1 block text-[11px] leading-snug text-ink-faint">
+                  {pendingEmails.length > 0
+                    ? `Une invitation Google Calendar leur sera envoyée depuis ${effectiveInviteAccount?.email}.`
+                    : `Ajoute des emails pour envoyer une invitation Google Calendar (depuis ${effectiveInviteAccount?.email}).`}
+                </span>
+              )}
+            </label>
+          )}
+
+          {(canInvite || meetUri) && (
+            <div className="mb-2 rounded-2xl border border-line bg-white/[0.03] px-3.5 py-2">
+              <div className="flex items-center justify-between gap-3">
+                <label className="flex items-center gap-2.5 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    checked={visio}
+                    disabled={!canInvite}
+                    onChange={(e) => setVisio(e.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-brand disabled:opacity-40"
+                  />
+                  <span className="font-medium">Visio Google Meet</span>
+                </label>
+                {meetUri && (
+                  <a
+                    href={meetUri}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 text-xs font-semibold text-brand hover:underline"
+                  >
+                    Rejoindre
+                  </a>
+                )}
+              </div>
+              <span className="mt-1 block text-[11px] leading-snug text-ink-faint">
+                {meetUri ? (
+                  <span className="break-all">{meetUri}</span>
+                ) : visio ? (
+                  "Google crée le lien et le joint à l'événement — il part dans l'invitation des participants."
+                ) : (
+                  "Un vrai lien Meet, créé par Google Calendar et envoyé avec l'invitation."
+                )}
               </span>
-              {!isGoogle && event.invite?.htmlLink && (
-                <a
-                  href={event.invite.htmlLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-medium text-brand hover:underline"
-                >
-                  Voir dans Google
-                </a>
-              )}
-              {!isGoogle && !event.invite?.sentAt && (
-                <span className="text-ink-faint">invitation en cours d&apos;envoi</span>
-              )}
             </div>
-            <ul className="flex flex-col gap-1">
-              {attendeeList.map((a) => {
-                const status: AttendeeResponse = a.responseStatus || "needsAction";
-                return (
-                  <li key={a.email} className="flex items-center gap-2 text-xs text-ink-soft">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${RESPONSE_DOT[status]}`} />
-                    <span className="truncate">
-                      {a.displayName ? `${a.displayName} · ` : ""}
-                      {a.email}
-                      {a.self ? " (toi)" : ""}
-                      {a.organizer ? " · organisateur" : ""}
-                    </span>
-                    <span className="ml-auto shrink-0 text-ink-faint">{RESPONSE_LABEL[status]}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+          )}
 
-        {error && (
-          <p className="mb-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-            {error}
-          </p>
-        )}
+          {attendeeList.length > 0 && (
+            <div className="mb-2 rounded-2xl border border-line bg-white/[0.03] px-3.5 py-2">
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="font-semibold uppercase tracking-wide text-ink-soft">
+                  {isGoogle ? "Participants" : "Réponses"}
+                </span>
+                {!isGoogle && event.invite?.htmlLink && (
+                  <a
+                    href={event.invite.htmlLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-brand hover:underline"
+                  >
+                    Voir dans Google
+                  </a>
+                )}
+                {!isGoogle && !event.invite?.sentAt && (
+                  <span className="text-ink-faint">invitation en cours d&apos;envoi</span>
+                )}
+              </div>
+              <ul className="flex flex-col gap-1">
+                {attendeeList.map((a) => {
+                  const status: AttendeeResponse = a.responseStatus || "needsAction";
+                  return (
+                    <li key={a.email} className="flex items-center gap-2 text-xs text-ink-soft">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${RESPONSE_DOT[status]}`} />
+                      <span className="truncate">
+                        {a.displayName ? `${a.displayName} · ` : ""}
+                        {a.email}
+                        {a.self ? " (toi)" : ""}
+                        {a.organizer ? " · organisateur" : ""}
+                      </span>
+                      <span className="ml-auto shrink-0 text-ink-faint">{RESPONSE_LABEL[status]}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+          {error && (
+            <p className="mb-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-5 pt-3"
+          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+        >
           {isEdit ? (
             <button
               onClick={remove}
