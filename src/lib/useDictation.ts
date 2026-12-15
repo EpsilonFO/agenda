@@ -24,7 +24,6 @@ export function useDictation(input: string, setInput: (text: string) => void, mo
     const controller = new AbortController();
     let context: AudioContext | undefined;
     let stream: MediaStream | undefined;
-    let socket: WebSocket | undefined;
     let processor: AudioWorkletNode | undefined;
     let submit: ((text: string) => void) | undefined;
     let first = true;
@@ -45,7 +44,6 @@ export function useDictation(input: string, setInput: (text: string) => void, mo
       active.current = null;
       clearTimeout(timer);
       releaseAudio();
-      socket?.close();
       setStatus("idle");
       setError(message);
     }
@@ -72,75 +70,87 @@ export function useDictation(input: string, setInput: (text: string) => void, mo
       const [response] = await Promise.all([
         fetch("/api/voxtral", {
           method: "POST",
-          headers: { "x-agenda-dictation": "1" },
+          headers: { "x-agenda-dictation": "1", "x-sample-rate": String(context.sampleRate) },
           signal: controller.signal,
         }),
         context.audioWorklet.addModule("/voxtral-pcm.js"),
       ]);
       if (response.status === 503) return close("Clé Mistral non configurée sur le serveur.");
       if (!response.ok) return close("Connexion à Mistral impossible. Vérifie la clé API.");
-      const { token, model } = await response.json();
-      if (controller.signal.aborted) return;
+      if (!response.body || controller.signal.aborted) return close("Flux Voxtral indisponible.");
       const audio = context;
       const source = audio.createMediaStreamSource(stream);
-      const ws = new WebSocket(
-        `wss://api.mistral.ai/v1/audio/transcriptions/realtime?model=${encodeURIComponent(model)}`,
-        ["realtime", token]
-      );
-      socket = ws;
-      ws.onclose = ws.onerror = () => close("Connexion à Voxtral interrompue.");
-      ws.onmessage = (event) => {
-        if (controller.signal.aborted) return;
-        try {
-          const message = JSON.parse(event.data);
-          switch (message.type) {
-            case "session.created":
-              ws.send(JSON.stringify({
-                type: "session.update",
-                session: {
-                  language: "fr",
-                  audio_format: { encoding: "pcm_s16le", sample_rate: audio.sampleRate },
-                },
-              }));
-              break;
-            case "session.updated": {
-              if (processor) break;
-              clearTimeout(timer);
-              processor = new AudioWorkletNode(audio, "voxtral-pcm");
-              processor.port.onmessage = ({ data }) => {
-                if (ws.readyState !== WebSocket.OPEN) return;
-                if (data === null) {
-                  releaseAudio();
-                  ws.send(JSON.stringify({ type: "input_audio.end" }));
-                  return;
-                }
-                if (ws.bufferedAmount > 1024 * 1024) return close("Connexion trop lente pour la dictée.");
-                const chunk = btoa(String.fromCharCode(...new Uint8Array(data)));
-                ws.send(JSON.stringify({ type: "input_audio.append", audio: chunk }));
-              };
-              source.connect(processor).connect(audio.destination);
-              setStatus("recording");
-              break;
+
+      function begin(id: string) {
+        clearTimeout(timer);
+        processor = new AudioWorkletNode(audio, "voxtral-pcm");
+        // Une seule requête en vol garantit l’ordre des échantillons, même
+        // sur mobile. Les blocs accumulés repartent ensemble au prochain PUT.
+        let pending: ArrayBuffer[] = [];
+        let sending = false;
+        let flushed = false;
+        async function upload() {
+          if (sending || controller.signal.aborted) return;
+          sending = true;
+          try {
+            while (pending.length || flushed) {
+              const end = flushed;
+              const body = new Blob(pending);
+              pending = [];
+              const result = await fetch("/api/voxtral", {
+                method: "PUT",
+                headers: { "x-agenda-dictation": id, "x-audio-end": end ? "1" : "0" },
+                body,
+                signal: controller.signal,
+              });
+              if (!result.ok) return close("Session de dictée interrompue. Réessaie.");
+              if (end) break;
             }
-            case "transcription.text.delta":
-              if (message.text) {
-                const space = first && /\S$/.test(draft.current) && /^\S/.test(message.text);
-                draft.current += (space ? " " : "") + message.text;
-                first = false;
-                setInput(draft.current);
-              }
-              break;
-            case "transcription.done":
-              close();
-              submit?.(draft.current.trim());
-              break;
-            case "error":
-              close("Voxtral n’a pas pu transcrire la dictée.");
+          } catch {
+            close("Connexion à l’agenda interrompue.");
+          } finally {
+            sending = false;
           }
-        } catch {
-          close("Erreur pendant la dictée Voxtral.");
         }
-      };
+        processor.port.onmessage = ({ data }) => {
+          if (data === null) {
+            flushed = true;
+            releaseAudio();
+          } else {
+            pending.push(data);
+            if (pending.length > 16) return close("Connexion trop lente pour la dictée.");
+          }
+          void upload();
+        };
+        source.connect(processor).connect(audio.destination);
+        setStatus("recording");
+      }
+
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      while (!controller.signal.aborted) {
+        const { value, done } = await reader.read();
+        if (done) return close("Connexion à Voxtral interrompue.");
+        const lines = (buffer + value).split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (controller.signal.aborted) return;
+          const message = JSON.parse(line);
+          if (message.error) return close(message.error);
+          if (message.id && !processor) begin(message.id);
+          if (message.text) {
+            const space = first && /\S$/.test(draft.current) && /^\S/.test(message.text);
+            draft.current += (space ? " " : "") + message.text;
+            first = false;
+            setInput(draft.current);
+          }
+          if (message.done) {
+            close();
+            submit?.(draft.current.trim());
+            return;
+          }
+        }
+      }
     } catch (reason) {
       close(reason instanceof DOMException && reason.name === "NotAllowedError"
         ? "Autorise l’accès au microphone pour dicter."

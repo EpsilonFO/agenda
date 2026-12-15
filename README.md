@@ -19,8 +19,8 @@ choisissent avec une seule variable d'environnement (voir
   qui reste une surface opaque et lisible ; accent teal→cyan uniforme, ligne
   « maintenant » en temps réel, micro-interactions soignées. Événements de
   l'agenda en pastilles **opaques**. Police Manrope. Sans emoji dans l'UI.
-- **Dictée vocale en direct** avec Voxtral. Le navigateur envoie le son du
-  micro à Mistral et ajoute la transcription française au message en cours.
+- **Dictée vocale en direct** avec Voxtral. Le navigateur transmet le son du
+  micro à Mistral via le serveur de l’agenda et ajoute la transcription française au message en cours.
   Le bouton d’envoi attend les derniers mots avant de transmettre le message.
 - **Barre de prompt** ancrée en bas de l'écran sur mobile, dépliable en une
   feuille de conversation.
@@ -143,7 +143,10 @@ le même prix.
 
 La dictée nécessite une connexion, HTTPS (ou localhost) et l’accès au micro.
 Après avoir renseigné la clé dans `.env.local`, redémarre le serveur.
-Le navigateur reçoit uniquement un jeton temporaire via `POST /api/voxtral`.
+Le serveur ouvre la connexion WebSocket à Mistral. Le navigateur communique
+avec `/api/voxtral` en HTTPS. Les requêtes d’une dictée doivent atteindre le
+même processus Node (configuration PM2 fournie). `VOXTRAL_MODEL` permet de
+changer le modèle temps réel côté serveur.
 
 ## 🧱 Architecture
 

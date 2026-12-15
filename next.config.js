@@ -5,6 +5,8 @@ const nextConfig = {
     // Permet à src/instrumentation.ts de démarrer le scheduler des rappels
     // au boot du serveur (voir ce fichier pour le détail).
     instrumentationHook: true,
+    // Laisser Node charger ws et ses extensions natives facultatives (bufferutil).
+    serverComponentsExternalPackages: ["ws"],
   },
   async headers() {
     return [
