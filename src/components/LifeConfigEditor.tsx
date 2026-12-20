@@ -569,7 +569,7 @@ export default function LifeConfigEditor() {
       </Section>
 
       {/* ------------------------------ Travail ---------------------------- */}
-      <Section title="Travail" subtitle="Delos, Monumia, imprévus, blocs minimum">
+      <Section title="Travail" subtitle="Delos, projets, Monumia et imprévus">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <NumberField
             label="Bloc de travail min (min)"
@@ -721,49 +721,36 @@ export default function LifeConfigEditor() {
           </div>
         </SubCard>
 
-        <SubCard title="Monumia (la startup)">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <NumberField
-              label="Plancher (h/sem)"
-              value={cfg.work.monumia.minHoursPerWeek}
-              min={0}
-              onChange={(v) => update((d) => void (d.work.monumia.minHoursPerWeek = v))}
-            />
-            <NumberField
-              label="Plafond (h/sem)"
-              value={cfg.work.monumia.maxHoursPerWeek}
-              min={0}
-              onChange={(v) => update((d) => void (d.work.monumia.maxHoursPerWeek = v))}
-            />
-            <NumberField
-              label="Max / jour (h)"
-              value={cfg.work.monumia.maxHoursPerDay}
-              min={0}
-              onChange={(v) => update((d) => void (d.work.monumia.maxHoursPerDay = v))}
-            />
-            <NumberField
-              label="Max / jour week-end (h)"
-              value={cfg.work.monumia.weekendMaxHoursPerDay}
-              min={0}
-              onChange={(v) => update((d) => void (d.work.monumia.weekendMaxHoursPerDay = v))}
-              hint="0 = week-end interdit"
-            />
-            <NumberField
-              label="Confort semaine (h/jour)"
-              value={cfg.work.monumia.weekdayComfortHoursPerDay}
-              min={0}
-              onChange={(v) => update((d) => void (d.work.monumia.weekdayComfortHoursPerDay = v))}
-              hint="Au-delà, on déborde sur le week-end plutôt que densifier"
-            />
-          </div>
-          <div className="mt-3">
-            <Toggle
-              label="Maximiser au-delà du plancher"
-              hint="Le solveur vise le plafond ; l'objectif « jours off » fait contrepoids"
-              checked={cfg.work.monumia.maximize}
-              onChange={(v) => update((d) => void (d.work.monumia.maximize = v))}
-            />
-          </div>
+        <Toggle label="Relire la semaine avant de l’ajouter"
+          hint="Le conseil affiche une proposition à valider. Les ajouts ponctuels restent directs."
+          checked={cfg.work.previewWeek}
+          onChange={v => update(d => { d.work.previewWeek = v; })} />
+        {(cfg.work.projects ?? []).map((p, i) => (
+          <SubCard key={p.id} title={p.name || "Nouveau projet"}
+            onRemove={() => update(d => { d.work.projects!.splice(i, 1); })}>
+            <TextField label="Nom du projet" value={p.name}
+              onChange={v => update(d => { d.work.projects![i].name = v; })} />
+            <div className="mt-3 grid grid-cols-3 gap-3">
+              {(["min", "target", "max"] as const).map((field, j) => (
+                <NumberField key={field} label={["Minimum (h)", "Idéal (h)", "Maximum (h)"][j]}
+                  value={p[field]} min={0} max={168} step={0.25}
+                  onChange={v => update(d => { d.work.projects![i][field] = v; })} />
+              ))}
+            </div>
+            <p className="mt-2 text-sm opacity-75">
+              Le conseil privilégie les longues séances. Le maximum permet de demander une semaine plus chargée.
+            </p>
+          </SubCard>
+        ))}
+        <button type="button" className="btn-primary" onClick={() => update(d => {
+          const projects = d.work.projects ??= [];
+          let n = 1;
+          while (projects.some(p => p.id === "projet-" + n)) n++;
+          projects.push({ id: "projet-" + n, name: "Projet " + n, min: 0, target: 4, max: 12 });
+        })}>+ Ajouter un projet</button>
+
+        <SubCard title="Monumia · sur demande">
+          <p className="text-sm opacity-75">Aucune heure automatique. Demande à Josiane le volume voulu pour une semaine.</p>
           <div className="mt-3">
             <span className="field-label">Lieux préférés (dans l&apos;ordre)</span>
             <CheckGroup
@@ -841,14 +828,16 @@ export default function LifeConfigEditor() {
                 label="Séances / sem"
                 value={a.perWeek}
                 min={0}
-                max={7}
+                max={a.discipline ? 2 : 7}
                 onChange={(v) => update((d) => void (d.sport.activities[i].perWeek = v))}
                 hint="La rotation du solveur"
               />
               <NumberField
                 label="Durée (min)"
                 value={a.durationMin}
-                min={10}
+                min={a.discipline === "running" ? 30 : 10}
+                max={a.discipline === "running" ? 60 : undefined}
+                hint={a.discipline === "running" ? "30 à 60 min, plus 5 min de préparation et le temps de douche" : undefined}
                 step={5}
                 onChange={(v) => update((d) => void (d.sport.activities[i].durationMin = v))}
               />
@@ -1214,27 +1203,11 @@ export default function LifeConfigEditor() {
       >
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <NumberField
-            label="Seeds par cible (K)"
+            label="Semaines candidates (K)"
             value={cfg.solver.candidates}
             min={1}
             max={50}
             onChange={(v) => update((d) => void (d.solver.candidates = v))}
-            hint="Candidats = K × cibles Monumia"
-          />
-          <TextField
-            label="Cibles Monumia (h/sem, virgules)"
-            value={(cfg.solver.monumiaTargetsHours ?? []).join(", ")}
-            onChange={(v) =>
-              update((d) => {
-                const nums = v
-                  .split(/[,;\s]+/)
-                  .map(Number)
-                  .filter((n) => Number.isFinite(n) && n > 0);
-                d.solver.monumiaTargetsHours = nums.length ? nums : undefined;
-              })
-            }
-            hint="Vide = 4 paliers du plancher au plafond ; le score tranche"
-            className="col-span-2"
           />
         </div>
         <p className="text-[11px] leading-relaxed text-ink-faint">
@@ -1256,13 +1229,6 @@ export default function LifeConfigEditor() {
             min={0}
             onChange={(v) => update((d) => void (d.solver.objective.trouParHeure = v))}
             hint="Temps mort entre deux blocs"
-          />
-          <NumberField
-            label="+ Monumia (par h)"
-            value={obj.monumiaParHeure}
-            min={0}
-            onChange={(v) => update((d) => void (d.solver.objective.monumiaParHeure = v))}
-            hint="Au-dessus du plancher hebdo"
           />
           <NumberField
             label="+ Sport étalé"
@@ -1328,14 +1294,14 @@ export default function LifeConfigEditor() {
             value={obj.chargeSeuilHeures}
             min={0}
             onChange={(v) => update((d) => void (d.solver.objective.chargeSeuilHeures = v))}
-            hint="Cours + Delos + Monumia + imprévus"
+            hint="Cours + Delos + projets + imprévus"
           />
           <NumberField
             label="− Charge au-delà du seuil (par h)"
             value={obj.chargeParHeure}
             min={0}
             onChange={(v) => update((d) => void (d.solver.objective.chargeParHeure = v))}
-            hint="Ce qui fait de Monumia la variable d'ajustement"
+            hint="Pénalité pour chaque heure au-delà du seuil"
           />
         </div>
       </Section>

@@ -63,7 +63,7 @@ export async function commitWeekPlan(plan: WeekPlan): Promise<number> {
         end: s.end,
         location: s.placeName || undefined,
         category: s.category,
-        color: colorFor(s.category),
+        color: colorFor(s.activityId?.startsWith("project:") ? s.activityId.slice(8) : s.category),
         planSessionId: s.id,
       };
       const ev = matched[i];
