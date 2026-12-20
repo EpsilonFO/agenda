@@ -39,7 +39,7 @@ it("planifie une semaine d’hiver complète, sans Monumia", async () => {
 
 it("applique les demandes à une seule semaine", async () => {
   const {sessions} = await plan({projectHours:{jevstral:8},monumiaMinHours:3});
-  expect(sessions.filter(s => s.title === "Jevstral").map(minutes)).toEqual([240,240]);
+  expect(sessions.filter(s => s.title === "Jevstral").reduce((sum, s) => sum + minutes(s), 0)).toBe(480);
   expect(sessions.filter(s => s.category === "monumia").map(minutes)).toEqual([180]);
   expect(cfg.work.projects![0].target).toBe(4);
   expect(cfg.work.monumia.minHoursPerWeek).toBe(0);
@@ -88,4 +88,10 @@ it("conserve une séance de chaque discipline avec un plafond de deux", async ()
   const {sessions} = await plan({sportSessionsMax:2});
   expect(sessions.filter(s => s.category === "sport").map(s => s.activityId).sort())
     .toEqual(["course","natation"]);
+});
+
+it("place six heures de Jevstral en continu quand un créneau le permet", async () => {
+  const { sessions, violations } = await plan({ projectHours: { jevstral: 6 } });
+  expect(sessions.filter(s => s.title === "Jevstral").map(minutes)).toEqual([360]);
+  expect(violations.filter(v => v.severity === "error")).toEqual([]);
 });

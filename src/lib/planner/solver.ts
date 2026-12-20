@@ -1854,7 +1854,8 @@ export function solveWeek(
           const lunch = !day.occ.some(o => o.category === "repas");
           if (lunch) reserveLunch(day);
           const trial = lunch ? day.occ.find(o => o.category === "repas") : undefined;
-          for (let duration = Math.min(remaining, Math.max(minimum, 240)); duration >= minimum; duration -= 15) {
+          const available = Math.floor((normalEnd - day.dayStart) / 15) * 15;
+          for (let duration = Math.min(remaining, available); duration >= minimum; duration -= 15) {
             if (best && duration < best.duration) break;
             if (duration < remaining && remaining - duration < minimum && remaining >= 2 * minimum) continue;
             const start = findSlot(cfg, day, duration, undefined, "autre", day.dayStart, normalEnd);
