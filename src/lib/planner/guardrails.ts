@@ -138,7 +138,7 @@ function byDay(items: Item[]): Map<string, Item[]> {
 export type RequestedSortie = { label: string; day?: string | null };
 
 /** Imprévu/TP demandé — posé tôt dans la semaine, avec marge avant l'échéance. */
-export type ImprevuRequest = { label: string; deadline?: string | null };
+export type ImprevuRequest = { label: string; hoursNeeded?: number; deadline?: string | null };
 /** Un rendez-vous à heure fixe demandé pour la semaine (voir checkEngagements). */
 export type EngagementRequest = { label: string; day: string; start: string };
 
@@ -710,19 +710,20 @@ function checkSport(ctx: Ctx): void {
     .filter((s) => s.category === "sport")
     .sort((a, b) => a.start.localeCompare(b.start));
 
-  if (sessions.length < sport.sessionsPerWeekMin) {
+  const total = sessions.length + ctx.fixed.filter(f => f.sportId).length;
+  if (total < sport.sessionsPerWeekMin) {
     push(
       ctx,
       "sport-quota",
       "warn",
-      `${sessions.length} séance(s) de sport sur ${sport.sessionsPerWeekMin}-${sport.sessionsPerWeekMax} visées.`
+      `${total} séance(s) de sport sur ${sport.sessionsPerWeekMin}-${sport.sessionsPerWeekMax} visées.`
     );
-  } else if (sessions.length > sport.sessionsPerWeekMax) {
+  } else if (total > sport.sessionsPerWeekMax) {
     push(
       ctx,
       "sport-quota",
       "warn",
-      `${sessions.length} séances de sport — le max est ${sport.sessionsPerWeekMax}.`
+      `${total} séances de sport — le max est ${sport.sessionsPerWeekMax}.`
     );
   }
 
@@ -918,6 +919,8 @@ function checkImprevus(ctx: Ctx, imprevus: ImprevuRequest[]): void {
       );
       continue;
     }
+    if (im.hoursNeeded && blocks.reduce((n,s) => n + durationMin(s), 0) < im.hoursNeeded * 60)
+      push(ctx, "imprevu-deadline", "error", `« ${im.label} » : les ${im.hoursNeeded} h demandées ne sont pas toutes placées.`);
     for (const s of blocks) {
       if (dayKey(s.start) > limit) {
         push(

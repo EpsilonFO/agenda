@@ -602,7 +602,21 @@ function resolveWeekStart(raw?: unknown): string {
 }
 
 /** Construit un WeekInput validé depuis les arguments d'outil (tolérant). */
-export function toWeekInput(args: Record<string, unknown>): ReturnType<typeof WeekInputSchema.parse> {
+export function toWeekInput(args: Record<string, unknown>, request = ""): ReturnType<typeof WeekInputSchema.parse> {
+  const input = parseWeekInput(args);
+  const days = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+  // Le modèle peut inventer une fin après trois heures malgré « toute la soirée ».
+  const clauses = request.toLowerCase().split(/(?=\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b)/);
+  for (const outing of input.sortiesDatees) {
+    if (!outing.day || outing.withWhom !== "marine") continue;
+    const day = days[new Date(outing.day + "T12:00:00").getDay()];
+    if (clauses.some(c => c.startsWith(day) && /toute la soir[ée]e/.test(c) && !/jusqu/.test(c)))
+      outing.end = "00:00";
+  }
+  return input;
+}
+
+function parseWeekInput(args: Record<string, unknown>): ReturnType<typeof WeekInputSchema.parse> {
   const weekStart = resolveWeekStart(args.weekStart);
   const parsed = WeekInputSchema.safeParse({ ...args, weekStart });
   if (parsed.success) return parsed.data;
@@ -678,6 +692,7 @@ async function attachMeet(
 }
 
 type ToolContext = {
+  request?: string;
   actions: string[];
   plan?: WeekPlan;
   /** Le Conseil complet a déjà tourné ce tour-ci — coupe les relances à l'identique. */
@@ -908,7 +923,7 @@ async function runTool(
         };
       }
       ctx.councilInvoked = true;
-      const input = toWeekInput(args);
+      const input = toWeekInput(args, ctx.request);
       const plan = await runCouncilFromStore(input);
       ctx.plan = plan;
 
@@ -1069,6 +1084,10 @@ async function runTool(
           changed: false,
         };
       }
+      if (plan.previewWeek) {
+        return { changed: false, result: { weekStart, summary: plan.summary, warnings: plan.warnings,
+          note: "Replanification proposée. Rien n’est écrit avant validation de la carte." } };
+      }
       await commitWeekPlan(plan);
       plan.committed = true;
       ctx.plan = plan;
@@ -1150,6 +1169,7 @@ ZONES du système (les seuls ids de zone valides) : ${zoneList}
 - Dès que tu as de quoi travailler, appelle propose_week_plan en remplissant les champs structurés (imprévus/TP avec échéances, sorties datées, indisponibilités comme « chez les parents », voiture, surcharge sport). Le champ notes ne reçoit que le résiduel.
 - Un RENDEZ-VOUS à jour et heure fixes (inscription, rdv médecin, appel, examen) va dans engagements, avec sa durée — jamais dans imprevus. imprevus = des HEURES de travail à caser avant une échéance, dont le solveur choisit le moment ; y mettre un rendez-vous, c'est le laisser atterrir un autre jour.
 - Delos à distance : « je fais tout à distance cette semaine » / « 3 demi-journées en distanciel » → overrides.delosPresentielHalfDays (0 ici : les 3 demi-journées de volume restent, mais aucune sur place). Le volume est conservé automatiquement, tu n'as rien d'autre à ajuster.
+- « Toute la soirée » ou « jusqu’à minuit » signifie end="00:00". Respecte l’heure de début demandée. Des révisions pour un examen vont dans imprevus avec hoursNeeded et deadline, jamais dans projectHours.
 - Sorties : withWhom = "marine" pour Marine, "amis" pour des amis (sortie entre amis = Paris par défaut), "autre" sinon. La ZONE (champ zone) est ESSENTIELLE pour les trajets : remplis-la quand elle est dite ou évidente ; pour une sortie « autre » sans zone connue, pose LA question (« c'est à Paris ou à Orsay ? ») avant de lancer.
 - Choix explicites (« Delos mardi et jeudi », « course jeudi matin », « le dîner plutôt vendredi ») → champ decisions. Le solveur les honore s'ils sont faisables et explique sinon. Ne remplis JAMAIS decisions de toi-même : sans consigne, le solveur choisit.
 - Le champ sport (exclure/imposer) et le champ overrides sont INTERDITS sauf demande explicite de l'utilisateur cette semaine (« pas de natation » → sport.exclure ; « Marine est absente » → sortiesMarineMin 0 ; « pas deux demi-journées Delos le même jour » → delosGroupHalfDays false ; « Delos le week-end si besoin » → delosWeekendOk true). Les quotas et la rotation normaux sont déjà dans la config du solveur : ne les répète pas, ne les ajuste pas, n'aide pas. Le VOLUME Delos est une RÈGLE, aucun override ne le réduit : une semaine empêchée se dit via les indisponibilités.
@@ -1260,7 +1280,7 @@ ${memoryBlock}`;
     ...history.map((m) => ({ role: m.role, content: m.content })),
   ];
 
-  const ctx: ToolContext = { actions: [] };
+  const ctx: ToolContext = { actions: [], request: history.filter(m => m.role === "user").at(-1)?.content };
   let changed = false;
   const MAX_TURNS = 6;
   // Durée totale : c'est elle que ressent l'utilisateur, pas celle d'un appel.

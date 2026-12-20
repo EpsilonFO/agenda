@@ -52,6 +52,7 @@ it("réserve la douche avant le repas lors d’une course à midi", async () => 
   }});
   const local = structuredClone(cfg);
   local.work.delos.presentielHalfDaysPerWeek = 0;
+  delete local.work.delos.remote;
   const { sessions } = await placeWeek(local, {input, fixed: [
     {id:"cours", title:"Cours", start:weekStart+"T09:00:00", end:weekStart+"T12:00:00"},
   ]});
@@ -70,7 +71,9 @@ it("déduit le travail Jevstral déjà inscrit", async () => {
 });
 
 it("préserve le présentiel, les déplacements et les créneaux de fac", () => {
-  expect(cfg.work.delos).toEqual(testConfig.work.delos);
+  expect(cfg.work.delos).toMatchObject({
+    ...testConfig.work.delos, presentielHalfDaysPerWeek: 2, remote: { hoursPerWeek: 4 },
+  });
   expect(cfg.interClusterTravel).toEqual(testConfig.interClusterTravel);
   expect(cfg.sport.activities.find(a => a.id === "natation")?.fixedSlot)
     .toEqual(testConfig.sport.activities.find(a => a.id === "natation")?.fixedSlot);

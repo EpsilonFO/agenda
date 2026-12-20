@@ -41,6 +41,7 @@ export type FixedItem = {
   title: string;
   start: string;
   end: string;
+  sportId?: string;
   /** id de lieu de la config si on sait le rattacher (ex: cours → fac). */
   placeId?: string;
   /** true = bloc d'INDISPONIBILITÉ (absence, chez les parents) : rien ne s'y

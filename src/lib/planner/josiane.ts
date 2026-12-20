@@ -440,6 +440,15 @@ Renvoie le patch minimal.`;
     chat: opts.chat,
     onEvent: opts.onEvent,
   });
+  if (/r[ée]vis|exam/i.test(args.changeNote) && patch.overrides?.projectHours) {
+    for (const id of Object.keys(patch.overrides.projectHours)) {
+      const project = cfg.work.projects?.find(p => p.id === id);
+      if (project && !args.changeNote.toLowerCase().includes(project.name.toLowerCase())) {
+        delete patch.overrides.projectHours[id];
+        patch.warnings.push("Changement de quota ignoré pour " + project.name + " (projet non demandé).");
+      }
+    }
+  }
   return { input: applyReplanPatch(args.input, patch), patch };
 }
 

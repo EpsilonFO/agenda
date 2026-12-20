@@ -127,6 +127,8 @@ const ProjectSchema = z.object({
 
 const WorkSchema = z.object({
   previewWeek: z.boolean().default(true),
+  // Marqueur de migration pour ne pas réinitialiser les choix ultérieurs.
+  hybridDelosConfigured: z.boolean().optional(),
   projects: z.array(ProjectSchema).refine(ps => new Set(ps.map(p => p.id)).size === ps.length &&
     new Set(ps.map(p => p.name.toLowerCase())).size === ps.length, "Projet en double").optional(),
   /** Durée minimale d'un bloc de travail (delos/monumia) : en dessous, un
@@ -414,8 +416,22 @@ const CONFIG_FILE = path.join(process.cwd(), "data", "life-config.json");
 
 /** Migration en mémoire. Un tableau même vide indique des réglages déjà personnalisés. */
 export function weeklyDefaults(original: LifeConfig): LifeConfig {
-  if (original.work.projects) return original;
+  if (original.work.hybridDelosConfigured && original.work.projects) return original;
   const cfg = structuredClone(original);
+  const delos = cfg.work.delos;
+  if (!cfg.work.hybridDelosConfigured && delos.presentielHalfDaysPerWeek === 3 &&
+      !delos.remote?.hoursPerWeek && delos.halfDayWindows.every(w => {
+        const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+        return minutes(w.end) - minutes(w.start) === 240;
+      })) {
+    delos.presentielHalfDaysPerWeek = 2;
+    delos.remote = {
+      hoursPerWeek: 4, blockHours: [4, 2],
+      placeId: delos.remote?.placeId ?? cfg.work.monumia.preferredPlaceIds[0] ?? cfg.work.cours.placeId,
+    };
+  }
+  cfg.work.hybridDelosConfigured = true;
+  if (cfg.work.projects) return parseLifeConfig(cfg);
   cfg.work.projects = [{ id: "jevstral", name: "Jevstral", min: 0, target: 4, max: 12 }];
   // Bornes physiques du calendrier, sans plafond métier.
   Object.assign(cfg.work.monumia, {
