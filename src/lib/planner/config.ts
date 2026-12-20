@@ -116,7 +116,19 @@ const ScheduleRulesSchema = z.object({
 
 /* ------------------------------ Travail ------------------------------ */
 
+const ProjectSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  name: z.string().trim().min(1),
+  min: z.number().min(0).multipleOf(0.25),
+  target: z.number().min(0).multipleOf(0.25),
+  max: z.number().max(168).multipleOf(0.25),
+}).refine(p => p.min <= p.target && p.target <= p.max,
+  "Respecte l’ordre minimum ≤ objectif ≤ maximum.");
+
 const WorkSchema = z.object({
+  previewWeek: z.boolean().default(true),
+  projects: z.array(ProjectSchema).refine(ps => new Set(ps.map(p => p.id)).size === ps.length &&
+    new Set(ps.map(p => p.name.toLowerCase())).size === ps.length, "Projet en double").optional(),
   /** Durée minimale d'un bloc de travail (delos/monumia) : en dessous, un
    *  bloc ne vaut pas le coût de s'y mettre — mieux vaut du temps libre. */
   minBlockMinutes: z.number().int().min(0).default(90),
@@ -203,6 +215,7 @@ const WorkSchema = z.object({
 /* ------------------------------- Sport ------------------------------- */
 
 const SportActivitySchema = z.object({
+  discipline: z.enum(["running", "swimming"]).optional(),
   id: z.string().min(1),
   name: z.string().min(1),
   /**
@@ -240,7 +253,14 @@ const SportSchema = z.object({
   sessionsPerWeekMax: z.number().int().min(0),
   /** Tampon après une séance (douche, se changer) avant l'activité suivante. */
   bufferAfterMin: z.number().int().min(0).default(15),
-  activities: z.array(SportActivitySchema),
+  activities: z.array(SportActivitySchema).superRefine((activities, ctx) => {
+    activities.forEach((a,i) => {
+      if (a.discipline === "running" && (a.durationMin < 30 || a.durationMin > 60))
+        ctx.addIssue({code: "custom", path: [i,"durationMin"], message: "Course de 30 à 60 minutes."});
+      if (a.discipline && a.perWeek > 2)
+        ctx.addIssue({code: "custom", path: [i,"perWeek"], message: "Deux séances maximum par discipline."});
+    });
+  }),
 });
 
 /* ------------------------------ Sorties ------------------------------ */
@@ -392,10 +412,46 @@ export type SportActivity = z.infer<typeof SportActivitySchema>;
 
 const CONFIG_FILE = path.join(process.cwd(), "data", "life-config.json");
 
+/** Migration en mémoire. Un tableau même vide indique des réglages déjà personnalisés. */
+export function weeklyDefaults(original: LifeConfig): LifeConfig {
+  if (original.work.projects) return original;
+  const cfg = structuredClone(original);
+  cfg.work.projects = [{ id: "jevstral", name: "Jevstral", min: 0, target: 4, max: 12 }];
+  // Bornes physiques du calendrier, sans plafond métier.
+  Object.assign(cfg.work.monumia, {
+    minHoursPerWeek: 0, maxHoursPerWeek: 168, maximize: false,
+    maxHoursPerDay: 24, weekendMaxHoursPerDay: 24,
+  });
+  cfg.schedule.weekend.keepLight = false;
+  cfg.solver.objective.monumiaParHeure = 0;
+  cfg.schedule.normalEnd = "23:00";
+  cfg.schedule.exceptionalEnd = "23:59";
+  cfg.solver.objective.finTardiveApres = "23:00";
+  const activities = cfg.sport.activities;
+  const matches = (a: SportActivity, re: RegExp) => re.test(a.id + " " + a.name);
+  const swimming = activities.filter(a => matches(a, /nata|piscine|swim/i));
+  const run = activities.find(a => matches(a, /course|running|jogging/i));
+  const defaults = { status: "voulu" as const, intensity: "moderate" as const, minRestHours: 24,
+    morningOk: true, placeIds: [], fixedSlot: null, openingHours: null, rushHours: null };
+  if (!swimming.length) swimming.push({ ...defaults, id: "natation", name: "Natation", durationMin: 45, perWeek: 2 });
+  cfg.sport.sessionsPerWeekMin = 2;
+  cfg.sport.sessionsPerWeekMax = 4;
+  cfg.sport.bufferAfterMin = 15;
+  cfg.sport.activities = [
+    { ...defaults, id: run?.id ?? "course", name: "Course à pied", durationMin: 45,
+      discipline: "running", perWeek: 2, openingHours: { open: "09:00", close: "17:00" } },
+    ...swimming.map(a => ({ ...a, discipline: "swimming" as const, status: "voulu" as const,
+      durationMin: 45, perWeek: swimming.length === 1 ? 2 : 1 })),
+    ...activities.filter(a => a !== run && !swimming.includes(a) && !matches(a, /muscu|salle|fitness/i))
+      .map(a => ({ ...a, status: "optionnel" as const })),
+  ];
+  return parseLifeConfig(cfg);
+}
+
 /** Charge et valide la config. Erreur lisible si le JSON est invalide. */
 export async function loadLifeConfig(): Promise<LifeConfig> {
   const raw = await fs.readFile(CONFIG_FILE, "utf8");
-  return parseLifeConfig(JSON.parse(raw));
+  return weeklyDefaults(parseLifeConfig(JSON.parse(raw)));
 }
 
 /** Valide un objet config (utilisé par loadLifeConfig, les tests et l'API réglages). */

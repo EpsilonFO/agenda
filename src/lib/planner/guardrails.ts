@@ -376,7 +376,10 @@ function checkWorkBlocks(ctx: Ctx): void {
     // est exactement ce qui a été demandé, pas un créneau trop court.
     if (isEngagement(ctx, s)) continue;
     const dur = durationMin(s);
-    if (dur < min) {
+    const requested = s.category === "monumia" && !ctx.cfg.work.monumia.maximize
+      ? ctx.cfg.work.monumia.minHoursPerWeek
+      : ctx.cfg.work.projects?.find(p => s.activityId === "project:" + p.id)?.target;
+    if (dur < min && !(requested && dur === requested * 60)) {
       push(
         ctx,
         "work-min-block",
@@ -769,11 +772,13 @@ function checkSport(ctx: Ctx): void {
       }
     }
 
-    if (act.fixedSlot) {
+    if (act.fixedSlot && (act.discipline !== "swimming" ||
+        s.start.slice(11, 16) === act.fixedSlot.start && weekdayOf(s.start) === act.fixedSlot.weekday)) {
       const ok =
         weekdayOf(s.start) === act.fixedSlot.weekday &&
         s.start.slice(11, 16) === act.fixedSlot.start &&
-        s.end.slice(11, 16) === act.fixedSlot.end;
+        (act.discipline === "swimming" ? s.end.slice(11, 16) <= act.fixedSlot.end :
+          s.end.slice(11, 16) === act.fixedSlot.end);
       if (!ok) {
         push(
           ctx,
@@ -1011,6 +1016,13 @@ export function checkWeekPlan(
   checkHoles(ctx);
   checkDelos(ctx);
   checkMonumia(ctx);
+  for (const project of cfg.work.projects ?? []) {
+    const planned = sessions.filter(s => s.activityId === "project:" + project.id);
+    const existing = fixed.filter(f => f.title.trim().toLowerCase() === project.name.toLowerCase());
+    const hours = [...planned, ...existing].reduce((n,s) => n + durationMin(s), 0) / 60;
+    if (hours < project.min || hours > project.max)
+      push(ctx, "project-volume", "error", `${project.name} : ${hours} h au lieu de ${project.min} à ${project.max} h.`);
+  }
   checkSport(ctx);
   checkSorties(ctx);
   checkRequestedSorties(ctx);

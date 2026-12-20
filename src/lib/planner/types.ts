@@ -22,7 +22,7 @@ export type PlanSession = {
   id: string;
   title: string;
   category: SessionCategory;
-  /** id d'activité sportive de la config (pour les sessions sport). */
+  /** Identifiant sportif ou project:<id> pour les projets flexibles. */
   activityId?: string;
   /** id de lieu de la config. Absent = lieu libre (ex: course à pied). */
   placeId?: string;
@@ -63,6 +63,7 @@ export type RuleId =
   | "big-hole"
   | "delos-quota"
   | "delos-window"
+  | "project-volume"
   | "monumia-min"
   | "monumia-max"
   | "monumia-daily-max"

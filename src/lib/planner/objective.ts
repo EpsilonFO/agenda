@@ -237,8 +237,25 @@ export function scoreWeekPlan(
   terms.charge =
     -w.chargeParHeure * Math.max(0, (fixedWorkMin + workMin) / 60 - w.chargeSeuilHeures);
 
-  // Normalise le -0 de JS (poids nul × mesure) : un terme éteint vaut 0.
   for (const k of Object.keys(terms)) terms[k] += 0;
+  if (cfg.work.projects) {
+    const busyEvenings = new Set([...sessions, ...fixed].filter(s => minOfDay(s.end) > 20 * 60)
+      .map(s => s.start.slice(0, 10)));
+    terms.soirees = -10 * Math.max(0, busyEvenings.size - 5);
+    terms.projets = 0;
+    for (const project of cfg.work.projects) {
+      const blocks = real.filter(s => s.activityId === "project:" + project.id);
+      const existing = fixed.filter(f => f.title.trim().toLowerCase() === project.name.toLowerCase());
+      const hours = [...blocks, ...existing].reduce((n,s) => n + durMin(s), 0) / 60;
+      terms.projets -= 12 * Math.max(0, project.target - hours) + 3 * Math.max(0, blocks.length - 1);
+    }
+    terms.disciplines = 0;
+    for (const kind of ["running", "swimming"]) {
+      const ids = cfg.sport.activities.filter(a => a.discipline === kind).map(a => a.id);
+      const count = real.filter(s => s.category === "sport" && ids.includes(s.activityId ?? "")).length;
+      terms.disciplines += count ? 20 + 4 * count : 0;
+    }
+  }
   const total = Object.values(terms).reduce((a, b) => a + b, 0);
   return { total, terms };
 }

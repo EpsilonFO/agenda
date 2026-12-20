@@ -61,6 +61,12 @@ export function applyOverrides(cfg: LifeConfig, input: WeekInput): LifeConfig {
     next.sport.sessionsPerWeekMax = o.sportSessionsMax;
     next.sport.sessionsPerWeekMin = Math.min(next.sport.sessionsPerWeekMin, o.sportSessionsMax);
   }
+  for (const [id, hours] of Object.entries(o.projectHours ?? {})) {
+    const project = next.work.projects?.find(p => p.id === id);
+    if (!project) throw new Error("Projet inconnu : " + id);
+    if (hours > project.max) throw new Error(project.name + " : maximum " + project.max + " h.");
+    project.min = project.target = hours;
+  }
   if (o.monumiaMinHours !== undefined) next.work.monumia.minHoursPerWeek = o.monumiaMinHours;
   // « Semaine légère » : plafonne les cibles explorées par l'optimiseur — jamais
   // au-dessus du plafond de la config, jamais sous son plancher.

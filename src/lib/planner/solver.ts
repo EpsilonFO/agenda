@@ -1209,7 +1209,7 @@ export function solveWeek(
   for (const a of acts) {
     for (let i = 0; i < desiredCount(a); i++) desired.push(a);
   }
-  const voulu = acts.filter((a) => a.status === "voulu" && !excluded.has(a.id));
+  const voulu = acts.filter((a) => a.status === "voulu" && !excluded.has(a.id) && !forcedCount.has(a.id));
   let vi = 0;
   while (desired.length < cfg.sport.sessionsPerWeekMin && voulu.length > 0) {
     desired.push(voulu[vi % voulu.length]);
@@ -1217,8 +1217,15 @@ export function solveWeek(
   }
   // Les activités à créneau IMPOSÉ (natation avec la fac) réservent leur slot
   // en premier : une séance flexible (salle) ne viendra pas le leur voler.
-  const wantSport = desired
-    .sort((a, b) => (a.fixedSlot ? 0 : 1) - (b.fixedSlot ? 0 : 1))
+  // Un premier tour par discipline avant de distribuer les séances supplémentaires.
+  const seen = new Set<string>();
+  const rotation = desired.map(a => {
+    const repeat = !!a.discipline && seen.has(a.discipline);
+    if (a.discipline) seen.add(a.discipline);
+    return { a, rank: (repeat ? 2 : 0) + (a.fixedSlot ? 0 : 1) };
+  });
+  const wantSport = rotation.sort((a,b) => a.rank - b.rank)
+    .map(row => row.a)
     .slice(0, cfg.sport.sessionsPerWeekMax);
 
   // Suivi de récupération (minutes absolues sur la semaine).
@@ -1237,7 +1244,7 @@ export function solveWeek(
   const eligibleForSport = (act: SportActivity, day: Day): boolean => {
     // Le week-end reste léger : pas d'activité « à lieu » (salle/piscine), seule
     // la course (sans lieu, dehors) est tolérée le matin.
-    if (day.weekend && act.placeIds.length > 0) return false;
+    if (day.weekend && !act.discipline && act.placeIds.length > 0) return false;
     // Jour Paris : seules les activités praticables à Paris (ou sans lieu).
     if (delosDates.has(day.date) && act.placeIds.length > 0) {
       if (clusterOfPlace(act.placeIds[0]) !== "paris") return false;
@@ -1315,7 +1322,9 @@ export function solveWeek(
     if (s === null || !restOk(act, d.idx, s, s + dur)) return false;
     const sess = add(d, "sport", s, s + dur, { title: act.name, activityId: act.id, placeId: place, rationale });
     reserveLunch(d);
-    if (!d.occ.some((o) => o.category === "repas")) {
+    const meal = d.occ.find(o => o.category === "repas");
+    if (!meal || (act.discipline === "running" && meal.start < s + dur + cfg.sport.bufferAfterMin)) {
+      if (meal) removeSession(d, out.find(x => x.id === meal.sessionId)!);
       removeSession(d, sess);
       return false;
     }
@@ -1355,8 +1364,18 @@ export function solveWeek(
     return true;
   };
 
-  for (const act of wantSport) {
-    const dur = act.durationMin;
+  const triedFixed = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const requested of wantSport) {
+    const kind = requested.discipline;
+    if (kind && (counts.get(kind) ?? 0) >= 2) continue;
+    // Un créneau de fac ne peut servir deux fois. La deuxième nage est libre.
+    const act = kind === "swimming" && triedFixed.has(requested.id)
+      ? { ...requested, fixedSlot: null } : requested;
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    triedFixed.add(act.id);
+    // La préparation est incluse dans le bloc. La douche est réservée par conflicts.
+    let dur = act.durationMin + (kind === "running" ? 5 : 0);
     const place = act.placeIds[0]; // undefined pour la course
 
     // Créneau imposé (ex: natation avec la fac) : jour + heure figés. Une
@@ -1375,7 +1394,11 @@ export function solveWeek(
       const target = days.find((d) => WEEKDAYS[weekdayIdx(d.date)] === act.fixedSlot!.weekday);
       if (target) {
         const s = hhmm(act.fixedSlot.start);
-        const e = hhmm(act.fixedSlot.end);
+        const e = kind === "swimming" ? s + dur : hhmm(act.fixedSlot.end);
+        if (e > hhmm(act.fixedSlot.end)) {
+          notes.push(act.name + " : créneau trop court.");
+          continue;
+        }
         if (!conflicts(cfg, target, s, e, place, "sport") && restOk(act, target.idx, s, e)) {
           add(target, "sport", s, e, { title: act.name, activityId: act.id, placeId: place, rationale: "Créneau imposé." });
           sportAbs.push({ actId: act.id, s: target.idx * 1440 + s, e: target.idx * 1440 + e });
@@ -1436,48 +1459,66 @@ export function solveWeek(
         // l'utilisateur n'a pas demandé de bouger.
         const kept = prevSportDates.get(act.id)?.has(d.date) ? -1e5 : 0;
         // On privilégie la semaine (week-end pénalisé pour keepLight).
-        return { d, key: sportCount * 1000 - spread + kept + (d.weekend ? 1e6 : 0) };
+        return { d, key: sportCount * 1000 - spread + kept + (d.weekend && !act.discipline ? 1e6 : 0) };
       })
       .sort((a, b) => a.key - b.key);
 
     let done = false;
-    for (const { d } of scored) {
-      const lo = Math.max(open, d.dayStart);
-      const hi = Math.min(close, normalEnd);
-      let s: number | null = null;
-      // Le sport se fait AVANT LE DÉJEUNER, par principe : le matin quand
-      // l'activité s'y prête, sinon au creux de midi, collé au dernier bloc du
-      // matin, le déjeuner juste après — l'après-midi reste un grand bloc de
-      // travail et on évite l'heure de pointe. Vécu : la natation tombait à
-      // 14h30 par défaut les jours de cours, alors que 12h15 en sortant du
-      // cours était exactement ce que voulait l'utilisateur.
-      if (act.morningOk) {
-        s = findSportSlot(act, d, dur, place, lo, Math.min(11 * 60 + 30, hi));
-      }
-      if (s === null && placeCreux(act, d, dur, place, lo, hi, "Séance de la semaine (creux de midi).", true)) {
+    // Si la séance habituelle ne tient nulle part, essayer 30 minutes de course.
+    const durations = kind === "running" && dur > 35 ? [dur, 35] : [dur];
+    for (const candidate of durations) {
+      dur = candidate;
+      for (const { d } of scored) {
+        const lo = Math.max(open, d.dayStart);
+        const hi = Math.min(close, normalEnd);
+        let s: number | null = null;
+        // Le sport se fait AVANT LE DÉJEUNER, par principe : le matin quand
+        // l'activité s'y prête, sinon au creux de midi, collé au dernier bloc du
+        // matin, le déjeuner juste après — l'après-midi reste un grand bloc de
+        // travail et on évite l'heure de pointe. Vécu : la natation tombait à
+        // 14h30 par défaut les jours de cours, alors que 12h15 en sortant du
+        // cours était exactement ce que voulait l'utilisateur.
+        if (act.morningOk) {
+          s = findSportSlot(act, d, dur, place, lo, Math.min(11 * 60 + 30, hi));
+        }
+        if (s === null && placeCreux(act, d, dur, place, lo, hi, "Séance de la semaine (creux de midi).", true)) {
+          done = true;
+          break;
+        }
+        if (s === null) {
+          // Fin d'après-midi, AU PLUS TÔT : la séance se colle juste après le
+          // travail (pas de séance à 21h qui laisse un trou béant en soirée).
+          // Jamais sur le créneau du midi : une course à 12h15 après un bloc du
+          // matin repoussait le déjeuner à 13h15 (vécu, semaine vide).
+          const eveLo = act.morningOk ? Math.max(lo, MIDDAY.end) : Math.max(lo, 16 * 60 + 30);
+          s = findSportSlot(act, d, dur, place, eveLo, hi);
+        }
+        if (s === null) {
+          // À midi la course doit obligatoirement passer par placeCreux.
+          if (kind === "running") continue;
+          // Dernier recours : n'importe où dans la fenêtre praticable.
+          s = findSportSlot(act, d, dur, place, lo, hi);
+        }
+        if (s === null) continue;
+        if (!restOk(act, d.idx, s, s + dur)) continue;
+        add(d, "sport", s, s + dur, { title: act.name, activityId: act.id, placeId: place, rationale: "Séance de la semaine." });
+        sportAbs.push({ actId: act.id, s: d.idx * 1440 + s, e: d.idx * 1440 + s + dur });
         done = true;
         break;
       }
-      if (s === null) {
-        // Fin d'après-midi, AU PLUS TÔT : la séance se colle juste après le
-        // travail (pas de séance à 21h qui laisse un trou béant en soirée).
-        // Jamais sur le créneau du midi : une course à 12h15 après un bloc du
-        // matin repoussait le déjeuner à 13h15 (vécu, semaine vide).
-        const eveLo = act.morningOk ? Math.max(lo, MIDDAY.end) : Math.max(lo, 16 * 60 + 30);
-        s = findSportSlot(act, d, dur, place, eveLo, hi);
-      }
-      if (s === null) {
-        // Dernier recours : n'importe où dans la fenêtre praticable.
-        s = findSportSlot(act, d, dur, place, lo, hi);
-      }
-      if (s === null) continue;
-      if (!restOk(act, d.idx, s, s + dur)) continue;
-      add(d, "sport", s, s + dur, { title: act.name, activityId: act.id, placeId: place, rationale: "Séance de la semaine." });
-      sportAbs.push({ actId: act.id, s: d.idx * 1440 + s, e: d.idx * 1440 + s + dur });
-      done = true;
-      break;
+      if (done) break;
     }
-    if (!done) emit("info", `sport: impossible de caser ${act.name} cette semaine`);
+    if (!done) {
+      notes.push(act.name + " : pas de créneau compatible cette semaine.");
+      emit("info", `sport: impossible de caser ${act.name} cette semaine`);
+    }
+  }
+
+  for (const s of out.filter(s => s.category === "sport")) {
+    const a = actById.get(s.activityId ?? "");
+    if (a?.discipline === "running") {
+      s.rationale = `5 min de préparation incluses, ${(Date.parse(s.end) - Date.parse(s.start)) / 60000 - 5} min de course, puis ${cfg.sport.bufferAfterMin} min réservées pour la douche.`;
+    }
   }
 
   /* ---------- Déjeuner (1re passe) : après le sport, AVANT Delos distant ---
@@ -1628,19 +1669,18 @@ export function solveWeek(
 
   const mon = cfg.work.monumia;
   const dailyMax = mon.maxHoursPerDay * 60;
-  const weekMax = mon.maxHoursPerWeek * 60;
+  const weekMax = (mon.maximize ? mon.maxHoursPerWeek : mon.minHoursPerWeek) * 60;
   const weekMin = mon.minHoursPerWeek * 60;
   // Cible : imposée par l'optimiseur (grille de cibles — c'est le score qui
   // décide du volume, Monumia est la variable d'ajustement), sinon plafond si
-  // maximize, sinon plancher + 2h de marge (le pas de minBlock ne doit jamais
-  // nous faire retomber SOUS le plancher).
+  // maximize, sinon demande exacte.
   const target = clamp(
     args.monumiaTargetHours !== undefined
       ? Math.round(args.monumiaTargetHours * 60)
       : mon.maximize
         ? weekMax
-        : weekMin + 120,
-    Math.min(weekMin + 120, weekMax),
+        : weekMin,
+    Math.min(weekMin, weekMax),
     weekMax
   );
   const chunk = 240; // on pose par blocs ≤ 4h pour étaler la charge
@@ -1652,13 +1692,14 @@ export function solveWeek(
 
   // Pose un bloc Monumia sur `day` (le plus tôt possible), renvoie les min posées.
   const addMonumiaBlock = (day: Day, maxDur: number): number => {
-    if (maxDur < minBlock) return 0;
+    const required = mon.maximize ? Math.max(15, minBlock) : Math.max(15, Math.min(minBlock, weekMax - weekTotal));
+    if (maxDur < required) return 0;
     const place = monPlace(day);
     if (!place) return 0;
     reserveLunch(day); // garantit un midi libre avant de remplir la journée
-    const s = findSlot(cfg, day, minBlock, place, "monumia", day.dayStart, normalEnd);
+    const s = findSlot(cfg, day, required, place, "monumia", day.dayStart, normalEnd);
     if (s === null) return 0;
-    let e = s + minBlock;
+    let e = s + required;
     const cap = Math.min(normalEnd, s + maxDur);
     while (e + 15 <= cap && !conflicts(cfg, day, s, e + 15, place, "monumia")) e += 15;
     add(day, "monumia", s, e, { title: "Monumia", placeId: place, rationale: "Bloc de travail Monumia." });
@@ -1789,6 +1830,52 @@ export function solveWeek(
     notes.push(
       `Monumia : seulement ${(weekTotal / 60).toFixed(1)}h ont pu être casées sur ${(weekMin / 60)}h minimum — semaine trop contrainte (cours, indisponibilités).`
     );
+  }
+
+  // Projets sans lieu imposé. Comparer tous les jours avant de fractionner.
+  // Deux passes : satisfaire les minima de tous avant les objectifs souples.
+  const projects = cfg.work.projects ?? [];
+  const placed = new Map<string, number>();
+  for (const project of projects) {
+    const already = fixed.filter(f => f.title.trim().toLowerCase() === project.name.toLowerCase())
+      .reduce((n,f) => n + (Date.parse(f.end) - Date.parse(f.start)) / 60000, 0);
+    placed.set(project.id, already);
+  }
+  for (const phase of ["min", "target"] as const) {
+    for (const project of projects) {
+      let remaining = project[phase] * 60 - placed.get(project.id)!;
+      // Éviter de couper l'objectif en deux si le minimum tient dans le même bloc.
+      if (phase === "min" && remaining > 0 && projects.length === 1)
+        remaining = project.target * 60 - placed.get(project.id)!;
+      const minimum = Math.max(15, Math.min(project.target * 60, minBlock));
+      while (remaining >= minimum) {
+        let best: { day: Day; start: number; duration: number; score: number } | undefined;
+        for (const day of days) {
+          const lunch = !day.occ.some(o => o.category === "repas");
+          if (lunch) reserveLunch(day);
+          const trial = lunch ? day.occ.find(o => o.category === "repas") : undefined;
+          for (let duration = Math.min(remaining, Math.max(minimum, 240)); duration >= minimum; duration -= 15) {
+            if (best && duration < best.duration) break;
+            if (duration < remaining && remaining - duration < minimum && remaining >= 2 * minimum) continue;
+            const start = findSlot(cfg, day, duration, undefined, "autre", day.dayStart, normalEnd);
+            if (start === null) continue;
+            const score = duration * 100 - start - (start + duration > 1200 ? 300 : 0);
+            if (!best || score > best.score) best = { day, start, duration, score };
+            break;
+          }
+          if (trial) removeSession(day, out.find(s => s.id === trial.sessionId)!);
+        }
+        if (!best) break;
+        const { day, start, duration } = best;
+        reserveLunch(day);
+        add(day, "autre", start, start + duration, { title: project.name, activityId: "project:" + project.id,
+          rationale: "Objectif hebdomadaire, session longue privilégiée." });
+        placed.set(project.id, placed.get(project.id)! + duration);
+        remaining -= duration;
+      }
+      if (phase === "target" && remaining > 0)
+        notes.push(`${project.name} : il manque ${remaining} min pour atteindre l’objectif.`);
+    }
   }
 
   /* ------------- 7) Déjeuners sans lieu : là où on se trouve -------------- */
