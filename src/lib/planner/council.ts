@@ -14,6 +14,7 @@
 
 import { listEvents, getWeekPlan, mutateEvents, saveWeekPlan } from "../store";
 import { addDays, parseIso } from "../dates";
+import { eventCategory } from "../eventCategory";
 import { syncPlanWithAgenda } from "../planSync";
 import type { EventItem, PlannedSession, WeekPlan, WorkoutPlan } from "../types";
 import { loadLifeConfig, placeById, type LifeConfig } from "./config";
@@ -104,7 +105,7 @@ function toPlannedSessions(cfg: LifeConfig, sessions: PlanSession[]): PlannedSes
     placeName: s.placeId ? placeById(cfg, s.placeId)?.name : undefined,
     start: s.start,
     end: s.end,
-    category: s.category,
+    category: eventCategory(s.title, s.category, s.activityId),
     rationale: s.rationale,
   }));
 }
@@ -366,7 +367,10 @@ function toPlanSessions(previous: WeekPlan): PlanSession[] {
   return previous.sessions.map((s, i) => ({
     id: s.id || `r${i + 1}`,
     title: s.title,
-    category: (s.category as PlanSession["category"]) || "autre",
+    // Le solveur regroupe les projets et les révisions dans « autre ».
+    category: s.category === "jevstral" || s.category === "travail"
+      ? "autre"
+      : (s.category as PlanSession["category"]) || "autre",
     activityId: s.activityId,
     placeId: s.placeId,
     start: s.start,

@@ -39,6 +39,9 @@ it("réserve les révisions, le distanciel et les soirées sans chevauchement", 
   }
   for (let i=1;i<all.length;i++) expect(all[i].start >= all[i-1].end).toBe(true);
   const revisions = all.filter(s => s.title === "Révisions A");
+  expect(plan.sessions.filter(s => s.title === "Révisions A").map(s => s.category))
+    .toEqual(revisions.map(() => "travail"));
+  expect(plan.sessions.find(s => s.title === "Jevstral")?.category).toBe("jevstral");
   expect(revisions.reduce((n,s) => n + minutes(s),0)).toBe(360);
   expect(revisions.every(s => s.end < "2026-12-24")).toBe(true);
   expect(plan.sessions.filter(s => s.category === "delos" && s.placeId === "delos")).toHaveLength(2);

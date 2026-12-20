@@ -18,6 +18,8 @@ import {
   listMemory,
   addMemory,
 } from "./store";
+import { colorFor } from "./colors";
+import { eventCategory } from "./eventCategory";
 import { llmChat, textOf, chatEffort, APIError, ConfigError, ProvidallError } from "./llm";
 import type { LlmMessage } from "./llm";
 import type { ChatMode } from "./agents";
@@ -648,22 +650,6 @@ function parseWeekInput(args: Record<string, unknown>): ReturnType<typeof WeekIn
   });
 }
 
-const CATEGORY_COLORS: Record<string, string> = {
-  travail: "#6366f1",
-  perso: "#10b981",
-  sport: "#f59e0b",
-  santé: "#ef4444",
-  sante: "#ef4444",
-  famille: "#ec4899",
-  loisir: "#06b6d4",
-  trajet: "#f97316",
-};
-
-function colorFor(category?: string): string {
-  if (!category) return "#6366f1";
-  return CATEGORY_COLORS[category.toLowerCase()] || "#6366f1";
-}
-
 /* ------------------------ Exécution d'un outil ---------------------- */
 
 const NO_GOOGLE_ACCOUNT =
@@ -745,14 +731,15 @@ async function runTool(
           ? await resolveInvite(undefined, undefined, { title: String(args.title), attendees })
           : undefined;
       const meet = wantsVisio && invite ? newMeetRequest() : undefined;
+      const category = eventCategory(String(args.title), args.category ? String(args.category) : undefined);
       const ev = await createEvent({
         title: String(args.title),
         start: String(args.start),
         end: String(args.end),
         description: args.description ? String(args.description) : undefined,
         location: args.location ? String(args.location) : undefined,
-        category: args.category ? String(args.category) : undefined,
-        color: colorFor(args.category ? String(args.category) : undefined),
+        category,
+        color: colorFor(category),
         reminderMin: args.reminderMin != null ? Number(args.reminderMin) : undefined,
         checklist: normalizeChecklist(args.checklist),
         ...(attendees.length ? { attendees } : {}),
@@ -778,7 +765,7 @@ async function runTool(
       const dates = datesForWeekday(String(args.weekday), from, until);
       const [sh, sm] = String(args.startTime).split(":").map(Number);
       const [eh, em] = String(args.endTime).split(":").map(Number);
-      const category = args.category ? String(args.category) : undefined;
+      const category = eventCategory(String(args.title), args.category ? String(args.category) : undefined);
       const created: string[] = [];
       for (const d of dates) {
         const start = new Date(d);
@@ -1119,7 +1106,7 @@ Aujourd'hui : ${formatFullDate(today)}.
 ${weekAnchors(today)}
 
 Pour une dictée avec plusieurs événements, traite chaque demande, vérifie les doublons et confirme seulement les opérations réussies. Si une seule est ambiguë, avance sur les autres.
-Jevstral se travaille seul, de préférence en blocs longs. N'invite personne sans demande. Monumia uniquement sur demande. Pour un ajout ponctuel utilise le nom exact du projet comme titre si aucun autre titre n'est demandé.
+Classe Jevstral dans « jevstral » et les révisions dans « travail ». Jevstral se travaille seul, de préférence en blocs longs. N'invite personne sans demande. Monumia uniquement sur demande. Pour un ajout ponctuel utilise le nom exact du projet comme titre si aucun autre titre n'est demandé.
 Pour une course à pied sans horaire, privilégie la journée dès 9 h ou le midi avant le déjeuner, évite le soir. Par défaut 45 min de course, réserve aussi 5 min avant et 15 min après dans le créneau et précise ces temps. Natation 45 min. Aucune musculation automatique.
 
 CHERCHE AVANT DE DEMANDER. Le contexte ci-dessous contient l'agenda des 15 prochains jours, jour par jour, AVEC LES IDS : c'est là que tu identifies de quoi parle l'utilisateur (« les cours de stats », « ma course de jeudi », « ceux de la semaine pro »), et tu peux modifier directement depuis ces ids. Au-delà de cette fenêtre, appelle list_events. Ne demande JAMAIS une information que l'agenda te donne déjà — c'est la faute la plus agaçante que tu puisses commettre.
@@ -1291,7 +1278,7 @@ ${memoryBlock}`;
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const message = await llmChat({
-        role: "small",
+        role: isCouncil ? "planner" : "small",
         messages,
         tools: modeTools,
         toolChoice: "auto",
