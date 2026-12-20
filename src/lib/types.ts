@@ -288,6 +288,8 @@ export type WeekPlan = {
   /** Règles ENCORE VIOLÉES par le meilleur candidat du solveur : un tel plan
    *  n'est pas appliqué automatiquement, l'utilisateur tranche. */
   blockingErrors?: string[];
+  /** Prévisualisation demandée pour une nouvelle semaine. */
+  previewWeek?: boolean;
   /** true une fois le plan écrit dans l'agenda. */
   committed?: boolean;
   /** La demande hebdo STRUCTURÉE qui a produit ce plan (v5.1) — c'est elle

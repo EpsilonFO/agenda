@@ -26,7 +26,7 @@ export const AGENT_META: Record<AgentName, AgentMeta> = {
     role: "travail",
     color: "#6366f1",
     welcome:
-      "Emilien, ton bras droit côté taf (Delos, Monumia, master, TP). On fait le point sur ta charge de travail ?",
+      "Emilien, ton bras droit côté taf (Delos, Jevstral, Monumia, master, TP). On fait le point sur ta charge de travail ?",
   },
   jannik: {
     label: "Jannik",

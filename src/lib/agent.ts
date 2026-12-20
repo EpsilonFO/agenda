@@ -122,7 +122,7 @@ const tools: ToolDef[] = [
           location: { type: "string" },
           category: {
             type: "string",
-            description: "travail, monumia, sport, perso, loisir, trajet…",
+            description: "travail, jevstral, monumia, sport, perso, loisir, trajet…",
           },
           reminderMin: {
             type: "number",
@@ -300,7 +300,7 @@ const councilTools: ToolDef[] = [
     function: {
       name: "propose_week_plan",
       description:
-        "Lance le PLANIFICATEUR DÉTERMINISTE : un solveur place la semaine COMPLÈTE sous contraintes (config de vie) et l'ÉCRIT directement dans l'agenda (carte récapitulative dans le chat ; seul un plan qui viole encore une règle reste proposé, à valider). Structure la demande de l'utilisateur dans les champs : ne mets dans notes que ce qui ne rentre nulle part ailleurs.",
+        "Lance le PLANIFICATEUR DÉTERMINISTE : un solveur place la semaine COMPLÈTE sous contraintes (config de vie) et renvoie une carte. Respecte le statut retourné (proposé ou écrit). Structure la demande de l'utilisateur dans les champs : ne mets dans notes que ce qui ne rentre nulle part ailleurs.",
       parameters: {
         type: "object",
         properties: {
@@ -406,7 +406,7 @@ const councilTools: ToolDef[] = [
           decisions: {
             type: "object",
             description:
-              "Choix QUALITATIFS dits explicitement par l'utilisateur, que le solveur honore s'ils sont faisables (sinon il l'explique) : « Delos mardi et jeudi matin » → delos ; « muscu jeudi soir » → sport ; « le dîner plutôt vendredi » → sorties. UNIQUEMENT ce qu'il a dit — le solveur choisit très bien tout seul le reste.",
+              "Choix QUALITATIFS dits explicitement par l'utilisateur, que le solveur honore s'ils sont faisables (sinon il l'explique) : « Delos mardi et jeudi matin » → delos ; « course jeudi matin » → sport ; « le dîner plutôt vendredi » → sorties. UNIQUEMENT ce qu'il a dit — le solveur choisit très bien tout seul le reste.",
             properties: {
               delos: {
                 type: "array",
@@ -458,11 +458,13 @@ const councilTools: ToolDef[] = [
           overrides: {
             type: "object",
             description:
-              "⚠️ RÉSERVÉ aux exceptions DEMANDÉES EXPLICITEMENT par l'utilisateur dans SES mots (ex: « Marine est absente cette semaine » → sortiesMarineMin 0 ; « semaine chargée, 2 séances de sport max » → sportSessionsMax 2 ; « semaine légère, pas plus de 20h de Monumia » → monumiaMaxHours 20 ; « pas deux demi-journées Delos le même jour » → delosGroupHalfDays false ; « Delos le week-end ok si besoin » → delosWeekendOk true). Ne DÉDUIS JAMAIS ces valeurs toi-même, ne les remplis pas « pour aider » : les quotas normaux sont déjà connus du solveur. Dans le doute, laisse ABSENT. Le VOLUME Delos est une RÈGLE : aucun override ne le réduit — une semaine empêchée se dit via les indisponibilités.",
+              "⚠️ RÉSERVÉ aux exceptions DEMANDÉES EXPLICITEMENT par l'utilisateur dans SES mots (ex: « Marine est absente cette semaine » → sortiesMarineMin 0 ; « semaine chargée, 2 séances de sport max » → sportSessionsMax 2 ; « 3h de Monumia » → monumiaMinHours 3 ; « pas deux demi-journées Delos le même jour » → delosGroupHalfDays false ; « Delos le week-end ok si besoin » → delosWeekendOk true). Ne DÉDUIS JAMAIS ces valeurs toi-même, ne les remplis pas « pour aider » : les quotas normaux sont déjà connus du solveur. Dans le doute, laisse ABSENT. Le VOLUME Delos est une RÈGLE : aucun override ne le réduit — une semaine empêchée se dit via les indisponibilités.",
             properties: {
               sortiesMarineMin: { type: "number" },
               sportSessionsMax: { type: "number" },
-              monumiaMinHours: { type: "number" },
+              projectHours: { type: "object", additionalProperties: { type: "number" },
+                description: "Volume demandé pour cette semaine par identifiant de projet, par exemple {jevstral: 8}." },
+              monumiaMinHours: { type: "number", description: "Heures de Monumia uniquement sur demande, zéro par défaut." },
               monumiaMaxHours: { type: "number", description: "Plafond Monumia de la semaine (« semaine légère »), jamais sous le plancher." },
               delosGroupHalfDays: {
                 type: "boolean",
@@ -575,7 +577,7 @@ const councilTools: ToolDef[] = [
     function: {
       name: "replan_week",
       description:
-        "REPLANIFICATION PAR LE SOLVEUR : la consigne est traduite en modification de la demande de la semaine (« muscu jeudi soir », « Delos mardi », « ajoute un dîner vendredi ») puis TOUTE la semaine est re-résolue — déjeuner, Monumia et trajets recalés. Résultat : la semaine est réécrite directement dans l'agenda (seul un plan qui viole encore une règle reste proposé, à valider). Si tu connais déjà la séance ET son créneau exact, utilise edit_plan_sessions (instantané, appliqué directement).",
+        "REPLANIFICATION PAR LE SOLVEUR : la consigne est traduite en modification de la demande de la semaine (« course jeudi matin », « Delos mardi », « ajoute un dîner vendredi ») puis TOUTE la semaine est re-résolue — déjeuner, Monumia et trajets recalés. Résultat : la semaine est réécrite directement dans l'agenda (seul un plan qui viole encore une règle reste proposé, à valider). Si tu connais déjà la séance ET son créneau exact, utilise edit_plan_sessions (instantané, appliqué directement).",
       parameters: {
         type: "object",
         properties: {
@@ -928,10 +930,16 @@ async function runTool(
         };
       }
 
-      // Un plan qui respecte toutes les règles s'écrit DIRECTEMENT dans
-      // l'agenda (demande de l'utilisateur, 09/2026 : le bouton Valider était
-      // un clic pour rien — il corrige d'une phrase ce qui ne lui va pas).
-      // Seul un plan encore en violation reste proposé, ci-dessus.
+      if (plan.previewWeek) {
+        ctx.actions.push("Semaine proposée, en attente de validation");
+        return {
+          result: {
+            weekStart: plan.weekStart, summary: plan.summary, warnings: plan.warnings,
+            note: "PROPOSITION uniquement. Explique les arbitrages et invite à cliquer sur Valider. Rien n’est encore écrit.",
+          },
+          changed: false,
+        };
+      }
       await commitWeekPlan(plan);
       plan.committed = true;
       ctx.actions.push(
@@ -943,7 +951,7 @@ async function runTool(
           sessionsCount: plan.sessions.length,
           warnings: plan.warnings,
           summary: plan.summary,
-          note: "PLAN ÉCRIT DANS L'AGENDA. NE rappelle PAS propose_week_plan (déterministe : même demande = même plan). NE liste PAS les séances (la carte les porte). En une phrase, dis les choix du solveur à partir de summary (volume Monumia, jours Delos, trajets), relaie les warnings s'il y en a, et rappelle qu'une phrase suffit pour corriger.",
+          note: "PLAN ÉCRIT DANS L'AGENDA. NE rappelle PAS propose_week_plan (déterministe : même demande = même plan). NE liste PAS les séances (la carte les porte). En une phrase, dis les choix du solveur à partir de summary (heures par projet, séances de sport, jours Delos, trajets), relaie les warnings s'il y en a, et rappelle qu'une phrase suffit pour corriger.",
         },
         changed: true,
       };
@@ -1091,7 +1099,11 @@ const JOSIANE_SYSTEM = (today: Date, memoryBlock: string) =>
 Aujourd'hui : ${formatFullDate(today)}.
 ${weekAnchors(today)}
 
-CHERCHE AVANT DE DEMANDER. Le contexte ci-dessous contient l'agenda des 15 prochains jours, jour par jour, AVEC LES IDS : c'est là que tu identifies de quoi parle l'utilisateur (« les cours de stats », « ma muscu de jeudi », « ceux de la semaine pro »), et tu peux modifier directement depuis ces ids. Au-delà de cette fenêtre, appelle list_events. Ne demande JAMAIS une information que l'agenda te donne déjà — c'est la faute la plus agaçante que tu puisses commettre.
+Pour une dictée avec plusieurs événements, traite chaque demande, vérifie les doublons et confirme seulement les opérations réussies. Si une seule est ambiguë, avance sur les autres.
+Jevstral se travaille seul, de préférence en blocs longs. N'invite personne sans demande. Monumia uniquement sur demande. Pour un ajout ponctuel utilise le nom exact du projet comme titre si aucun autre titre n'est demandé.
+Pour une course à pied sans horaire, privilégie la journée dès 9 h ou le midi avant le déjeuner, évite le soir. Par défaut 45 min de course, réserve aussi 5 min avant et 15 min après dans le créneau et précise ces temps. Natation 45 min. Aucune musculation automatique.
+
+CHERCHE AVANT DE DEMANDER. Le contexte ci-dessous contient l'agenda des 15 prochains jours, jour par jour, AVEC LES IDS : c'est là que tu identifies de quoi parle l'utilisateur (« les cours de stats », « ma course de jeudi », « ceux de la semaine pro »), et tu peux modifier directement depuis ces ids. Au-delà de cette fenêtre, appelle list_events. Ne demande JAMAIS une information que l'agenda te donne déjà — c'est la faute la plus agaçante que tu puisses commettre.
 
 Une question coûte un aller-retour à l'utilisateur. N'en pose une que si, APRÈS avoir regardé l'agenda, il reste deux lectures qui mènent à des modifications DIFFÉRENTES. Et dans ce cas, pose-la en montrant ce que tu as trouvé, sous forme de choix fermé : « j'en vois 5, du lundi 7 au vendredi 11 — je passe les 5 à 9h ? » Jamais une question ouverte du type « de quels jours s'agit-il ? » quand la réponse est à l'agenda.
 
@@ -1120,7 +1132,7 @@ ${memoryBlock}`;
 
 /** Le greffier du planificateur : structure la demande puis lance le solveur. */
 const COUNCIL_HOST_SYSTEM = (today: Date, memoryBlock: string, sportList: string, zoneList: string) =>
-  `Tu es le GREFFIER du planificateur de semaine. Ton unique rôle : STRUCTURER la demande de l'utilisateur en JSON, puis lancer le solveur déterministe qui place et optimise la semaine sous contraintes (les règles de vie sont sa config, il les connaît toutes). Tu ne décides RIEN : tu retranscris ce que l'utilisateur a dit, tu n'inventes AUCUNE valeur. Le plan produit est ÉCRIT directement dans l'agenda — l'utilisateur corrige d'une phrase ce qui ne lui va pas. Seul un plan qui viole encore une règle reste proposé, à valider.
+  `Tu es le GREFFIER du planificateur de semaine. Ton unique rôle : STRUCTURER la demande de l'utilisateur en JSON, puis lancer le solveur déterministe qui place et optimise la semaine sous contraintes (les règles de vie sont sa config, il les connaît toutes). Tu ne décides RIEN : tu retranscris ce que l'utilisateur a dit, tu n'inventes AUCUNE valeur. Respecte le statut renvoyé par l'outil. Un plan proposé attend le bouton Valider. Seul un plan écrit est déjà dans l'agenda.
 
 Aujourd'hui : ${formatFullDate(today)}.
 ${weekAnchors(today)}
@@ -1139,11 +1151,12 @@ ZONES du système (les seuls ids de zone valides) : ${zoneList}
 - Un RENDEZ-VOUS à jour et heure fixes (inscription, rdv médecin, appel, examen) va dans engagements, avec sa durée — jamais dans imprevus. imprevus = des HEURES de travail à caser avant une échéance, dont le solveur choisit le moment ; y mettre un rendez-vous, c'est le laisser atterrir un autre jour.
 - Delos à distance : « je fais tout à distance cette semaine » / « 3 demi-journées en distanciel » → overrides.delosPresentielHalfDays (0 ici : les 3 demi-journées de volume restent, mais aucune sur place). Le volume est conservé automatiquement, tu n'as rien d'autre à ajuster.
 - Sorties : withWhom = "marine" pour Marine, "amis" pour des amis (sortie entre amis = Paris par défaut), "autre" sinon. La ZONE (champ zone) est ESSENTIELLE pour les trajets : remplis-la quand elle est dite ou évidente ; pour une sortie « autre » sans zone connue, pose LA question (« c'est à Paris ou à Orsay ? ») avant de lancer.
-- Choix explicites (« Delos mardi et jeudi », « muscu jeudi soir », « le dîner plutôt vendredi ») → champ decisions. Le solveur les honore s'ils sont faisables et explique sinon. Ne remplis JAMAIS decisions de toi-même : sans consigne, le solveur choisit.
+- Choix explicites (« Delos mardi et jeudi », « course jeudi matin », « le dîner plutôt vendredi ») → champ decisions. Le solveur les honore s'ils sont faisables et explique sinon. Ne remplis JAMAIS decisions de toi-même : sans consigne, le solveur choisit.
 - Le champ sport (exclure/imposer) et le champ overrides sont INTERDITS sauf demande explicite de l'utilisateur cette semaine (« pas de natation » → sport.exclure ; « Marine est absente » → sortiesMarineMin 0 ; « pas deux demi-journées Delos le même jour » → delosGroupHalfDays false ; « Delos le week-end si besoin » → delosWeekendOk true). Les quotas et la rotation normaux sont déjà dans la config du solveur : ne les répète pas, ne les ajuste pas, n'aide pas. Le VOLUME Delos est une RÈGLE, aucun override ne le réduit : une semaine empêchée se dit via les indisponibilités.
-- Pour une petite modification d'un plan déjà en place (« décale ma muscu à jeudi »), appelle replan_week.
+- Pour ajuster une proposition non validée, appelle propose_week_plan en reprenant toutes les contraintes de la proposition avec les corrections demandées. N’utilise pas replan_week sur un brouillon.
+- Pour une petite modification d'un plan déjà en place (« décale ma course à jeudi »), appelle replan_week.
 - S'il manque une info ESSENTIELLE (quelle semaine ?), pose UNE question courte. Sinon lance-toi : inutile de redemander les règles de vie, le solveur les connaît.
-- Réponds en français, chaleureux et bref. Après un plan : NE réénumère pas les sessions (la carte s'affiche) ; en une phrase, dis les choix du solveur (summary : volume Monumia, jours Delos, trajets), relaie les warnings éventuels, puis rappelle qu'une phrase suffit pour corriger.
+- Réponds en français, chaleureux et bref. Après un plan : NE réénumère pas les sessions (la carte s'affiche) ; en une phrase, dis les choix du solveur (summary : heures par projet, séances de sport, jours Delos, trajets), relaie les warnings éventuels, puis rappelle la prochaine action indiquée par l’outil.
 
 Préférences enregistrées de l'utilisateur :
 ${memoryBlock}`;
@@ -1200,7 +1213,10 @@ export async function runAgent(
       .map((a) => `- ${a.id} — ${a.name}${a.status === "optionnel" ? " (optionnel : seulement sur demande)" : ""}`)
       .join("\n");
     const zoneList = cfg.clusters.map((c) => `${c.id} (${c.name})`).join(", ");
-    base = COUNCIL_HOST_SYSTEM(today, memoryBlock, sportList, zoneList);
+    base = COUNCIL_HOST_SYSTEM(today, memoryBlock, sportList, zoneList) + `
+Projets de la semaine (heures, id, minimum, cible, plafond) : ${JSON.stringify(cfg.work.projects)}.
+Les objectifs habituels s’appliquent automatiquement. Pour une exception demandée, utilise overrides.projectHours avec l’id exact, par exemple {"jevstral":8}. Monumia est à zéro sauf demande explicite (monumiaMinHours). Ne confonds pas « travail » et Monumia. Ne sollicite pas les disponibilités d’un associé pour Jevstral.
+`;
     modeTools = [
       ...councilTools.filter((t) => !PLAN_EDIT_TOOL_NAMES.includes(t.function.name)),
       ...tools.filter((t) => ["list_events", "resolve_dates"].includes(t.function.name)),

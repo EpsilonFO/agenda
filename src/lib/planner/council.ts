@@ -148,7 +148,9 @@ export async function runCouncil(
       : [];
   const overrideNotes = Object.entries(quotaOverrides)
     .filter(([, v]) => v !== undefined)
-    .map(([k, v]) => `${k}=${v}`);
+    .map(([k, v]) => k === "projectHours" && typeof v === "object"
+      ? Object.entries(v).map(([id,h]) => id + " " + h + " h").join(", ")
+      : `${k}=${v}`);
   const sportNotes = [
     ...input.sport.exclure.map((id) => `sans ${id}`),
     ...input.sport.imposer.map((i) => `${i.activityId}×${i.fois}`),
@@ -174,6 +176,7 @@ export async function runCouncil(
 
   return {
     weekStart: input.weekStart,
+    previewWeek: cfg.work.previewWeek,
     blockingErrors: blockingErrors.length ? blockingErrors : undefined,
     sessions: toPlannedSessions(cfg, placement.sessions),
     warnings: warnings.length ? warnings : undefined,
@@ -221,9 +224,15 @@ function sessionFacts(
   const cible =
     monumiaTargetHours === undefined
       ? ""
-      : ` (cible ${fmtH(monumiaTargetHours)}h${weekendH ? `, dont ${fmtH(weekendH)}h le week-end` : ", week-end libre"})`;
+      : ` (cible ${fmtH(monumiaTargetHours)}h${weekendH ? `, dont ${fmtH(weekendH)}h le week-end` : ", sans Monumia le week-end"})`;
   return [
+    ...(cfg.work.projects ?? []).map(p => {
+      const hours = sessions.filter(s => s.activityId === "project:" + p.id).reduce((n,s) => n + dur(s), 0);
+      return p.name + " " + fmtH(hours) + "h planifiées";
+    }),
     `Monumia ${fmtH(monumiaH)}h${cible}`,
+    ...cfg.sport.activities.filter(a => a.discipline).map(a =>
+      a.name + " × " + sessions.filter(s => s.activityId === a.id).length),
     `Delos présentiel : ${delosDays.join(" et ") || "aucun"}`,
     `${trajets.length} trajet(s) inter-zones (${trajetMin} min)`,
   ];
