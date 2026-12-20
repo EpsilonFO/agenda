@@ -15,6 +15,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   famille: "#ec4899",
   loisir: "#06b6d4",
   delos: "#6366f1",
+  jevstral: "#0d9488",
   monumia: "#8b5cf6",
   sortie: "#06b6d4",
   repas: "#22c55e",

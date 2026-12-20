@@ -11,16 +11,12 @@
  * cause). Vérifie les ids avec : jq -r ".places[].id" data/life-config.json
  */
 
-import { readFileSync } from "node:fs";
+import { legacyWeek as realCfg } from "./__fixtures__/legacyWeek";
 import { describe, expect, it } from "vitest";
-import { parseLifeConfig } from "./config";
 import { WeekInputSchema } from "./contracts";
 import { solveWeekBest } from "./optimize";
 import { solveWeek, type SolverDecisions } from "./solver";
 
-const realCfg = parseLifeConfig(
-  JSON.parse(readFileSync("data/life-config.json", "utf8"))
-);
 
 const hhmm = (iso: string) => iso.slice(11, 16);
 const errorsOf = (violations: { severity: string }[]) =>
@@ -59,7 +55,7 @@ function semaineFelix() {
   return solveWeek(realCfg, { input, fixed, decisions });
 }
 
-describe("régression — semaine 2026-07-27 (config réelle)", () => {
+describe("régression — semaine 2026-07-27 (configuration historique)", () => {
   it("aucune erreur de guardrail", () => {
     expect(errorsOf(semaineFelix().violations)).toEqual([]);
   });
@@ -115,7 +111,7 @@ describe("régression — semaine 2026-07-27 (config réelle)", () => {
  * jour (tri des jours cassé + objectif qui récompensait l'empilement),
  * semaine dense sans soupape week-end.
  */
-describe("régression — semaine 2026-09-07 (cours tous les matins, config réelle)", () => {
+describe("régression — semaine 2026-09-07 (cours tous les matins, configuration historique)", () => {
   const days = Array.from({ length: 7 }, (_, i) => `2026-09-${String(7 + i).padStart(2, "0")}`);
   const fixed = [
     ...days.slice(0, 5).map((d, i) => ({

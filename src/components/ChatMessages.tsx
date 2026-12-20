@@ -379,7 +379,7 @@ export default function ChatMessages({ chat }: { chat: AgentChat }) {
                 committed={m.planCommitted}
                 disabled={chat.loading}
                 onValidate={() => chat.commitPlan(i)}
-                onAdjust={() => chat.setInput("Ajuste le plan : ")}
+                onAdjust={() => chat.setInput("Refais la proposition non validée du " + m.plan!.weekStart + " avec ce changement : ")}
               />
             )}
           </div>

@@ -44,7 +44,7 @@ import type {
   WeekInput,
 } from "./contracts";
 import type { PlacementOptions, PlacementResult } from "./josiane";
-import type { FixedItem, PlanSession, SessionCategory } from "./types";
+import type { FixedItem, PlanSession, SessionCategory, Violation } from "./types";
 
 // Les décisions vivent dans les contrats (le greffier les remplit depuis la
 // demande) ; ré-exportées d'ici pour les tests et le pilotage. Version
@@ -105,6 +105,11 @@ function addDaysIso(day: string, n: number): string {
 function weekdayIdx(day: string): number {
   return new Date(`${day}T12:00:00`).getDay();
 }
+
+// Préférence souple pour les jours ouvrés en France métropolitaine.
+// Les fermetures particulières restent des indisponibilités explicites.
+const fixedHolidays = new Set(["01-01","05-01","05-08","07-14","08-15","11-01","11-11","12-25"]);
+const isFixedHoliday = (date: string) => fixedHolidays.has(date.slice(5));
 
 function isWeekendDay(day: string): boolean {
   const d = weekdayIdx(day);
@@ -283,6 +288,19 @@ function conflicts(
       const busy = busyBetween(anchorB.end, anchorA.start) + (e - s);
       const need = travelReq(anchorB.placeId!, anchorA.placeId!, anchorB.end, anchorA.start, busy);
       if (anchorA.start - anchorB.end < need) return true;
+      // Un déplacement a besoin d'un intervalle continu, douche comprise.
+      const route = travelMinutes(cfg, anchorB.placeId!, anchorA.placeId!);
+      if (route) {
+        const obstacles = [...day.occ.filter(o => o.start >= anchorB.end && o.end <= anchorA.start),
+          { start: s, end: e, category: cat }].sort((a,b) => a.start - b.start);
+        let cursor = anchorB.end;
+        let longest = 0;
+        for (const o of obstacles) {
+          longest = Math.max(longest, o.start - cursor);
+          cursor = Math.max(cursor, o.end + (o.category === "sport" ? buffer : 0));
+        }
+        if (Math.max(longest, anchorA.start - cursor) < route.minutes) return true;
+      }
     }
   }
   return false;
@@ -371,8 +389,13 @@ export function buildTravelEvents(
   cfg: LifeConfig,
   sessions: PlanSession[],
   fixed: FixedItem[],
-  notes: string[] = []
+  notes: string[] = [],
+  violations?: Violation[]
 ): PlanSession[] {
+  const travelIssue = (issue: Violation) => {
+    if (violations) violations.push(issue);
+    else notes.push(issue.message);
+  };
   const clusterOf = (placeId?: string) => (placeId ? placeById(cfg, placeId)?.cluster : undefined);
   const clusterName = (id: string) => cfg.clusters.find((c) => c.id === id)?.name ?? id;
   const ownsCar = cfg.ownedModes.includes("voiture");
@@ -389,7 +412,7 @@ export function buildTravelEvents(
     if (s.category === "trajet") continue;
     push(s.start.slice(0, 10), {
       start: hhmm(s.start.slice(11, 16)),
-      end: hhmm(s.end.slice(11, 16)),
+      end: s.end.slice(0,10) > s.start.slice(0,10) ? 1440 : hhmm(s.end.slice(11, 16)),
       placeId: s.placeId,
       title: s.title,
       session: s,
@@ -496,18 +519,17 @@ export function buildTravelEvents(
       let s = b.start - t.minutes;
       const between = nodes.filter((n) => n !== a && n !== b && n.start >= a.end && n.end <= b.start);
       for (let guard = 0; guard <= between.length; guard++) {
-        const hit = between.find((n) => s < n.end && n.start < s + t.minutes);
+        const hit = between.find(n => n.start < s + t.minutes &&
+          s < n.end + (n.session?.category === "sport" ? cfg.sport.bufferAfterMin : 0));
         if (!hit) break;
         s = hit.start - t.minutes;
       }
       if (s < a.end) {
-        // Le solveur a réservé un battement plus court (il raisonne par lieu,
-        // sans savoir où est la voiture) : affiché quand même, collé au bloc
-        // précédent, et signalé.
-        s = a.end;
-        notes.push(
-          `${labelOf(day)} : le trajet ${clusterName(ca)} → ${clusterName(cb)} (${t.mode}, ${t.minutes} min) avant « ${b.title} » est plus long que le battement prévu — la voiture n'est pas sur place.`
-        );
+        travelIssue({
+          rule: "travel-time", severity: "error", sessionIds: [],
+          message: `${labelOf(day)} : impossible de réserver ${t.minutes} min continues pour le trajet ${clusterName(ca)} → ${clusterName(cb)} avant « ${b.title} ».`,
+        });
+        continue;
       }
       emitTrajet(day, s, ca, cb, t, false);
       arrive(b.placeId!, t.mode);
@@ -548,6 +570,8 @@ export function buildTravelEvents(
             );
             continue;
           }
+          // Une soirée demandée jusqu'à minuit et les volumes de travail sont intangibles.
+          if (n.session && (n.session.category !== "sortie" || n.end === 1440)) continue;
           if (!n.session) {
             notes.push(
               `${labelOf(day)} : quitter « ${n.title} » à ${iso(day, s).slice(11, 16)} pour le trajet de veille (${t.mode}, ${t.minutes} min).`
@@ -564,6 +588,16 @@ export function buildTravelEvents(
             .join(" ");
         }
       }
+    }
+    if (veille === day && nodes.some(n => n.start < s + t.minutes && n.end > s)) {
+      travelIssue({ rule: "travel-time", severity: "error", sessionIds: [],
+        message: `${labelOf(day)} : le trajet de veille vers ${clusterName(cNext)} chevauche un événement.` });
+      continue;
+    }
+    if (cfg.work.projects && trajets.some(tr => tr.start.startsWith(veille))) {
+      travelIssue({ rule: "cluster-pingpong", severity: "error", sessionIds: [],
+        message: `${labelOf(veille)} : le retour de veille imposerait deux trajets inter-zones dans la journée.` });
+      continue;
     }
     emitTrajet(veille, s, pos.cluster, cNext, t, true);
     arrive(t.to, t.mode);
@@ -785,8 +819,7 @@ export function solveWeek(
           : (day.occ
               .filter((o) => o.placeId && o.category !== "sport" && o !== morningBlock)
               .sort((a, b) => Math.abs(a.end - s) - Math.abs(b.end - s))[0]?.placeId ??
-            monPlace(day) ??
-            undefined);
+            (cfg.work.projects ? undefined : monPlace(day) ?? undefined));
       if (tryLunch(s, place, "Déjeuner en sortant du bloc du matin.")) return;
       // Après une séance, changer de lieu pour manger coûte 15 min de trajet en
       // plus de la douche : si ça ne tient plus (séance au creux de midi, Delos
@@ -824,13 +857,12 @@ export function solveWeek(
     //    se trouve : lieu du dernier bloc localisé du matin, sinon du premier
     //    de l'après-midi, sinon libre. findSlot respecte les transitions
     //    (après une séance de sport, le déjeuner laisse le buffer douche).
-    //    On ne déjeune pas à la piscine : les lieux de sport sont écartés ; sans
-    //    autre repère, on mange là où on bossera (lieu Monumia du jour).
+    //    Sans autre repère, laisser le déjeuner libre pour ne pas fabriquer de trajet.
     const eatable = (o: Occ) => o.placeId && o.category !== "sport";
     const near =
       day.occ.filter((o) => eatable(o) && o.end <= MIDDAY.end).sort((a, b) => b.end - a.end)[0] ??
       day.occ.filter((o) => eatable(o) && o.start >= 12 * 60).sort((a, b) => a.start - b.start)[0];
-    const lunchPlace = near?.placeId ?? monPlace(day) ?? undefined;
+    const lunchPlace = near?.placeId ?? (cfg.work.projects ? undefined : monPlace(day) ?? undefined);
     for (const dur of lunchDurations) {
       const lo = dur < lunchIdeal ? MIDDAY.start : 12 * 60;
       const hi = dur < lunchIdeal ? MIDDAY.end : 14 * 60;
@@ -878,61 +910,7 @@ export function solveWeek(
     });
   }
 
-  /* --------- 2) Imprévus / TP — la PRIORITÉ, avant sport et Monumia ------- */
-
-  // Un TP à rendre passe AVANT Monumia et le sport : on le pose en premier,
-  // tôt dans la semaine, et TOUJOURS avec de la marge — fini la veille de
-  // l'échéance au plus tard (marginDaysMin), idéalement plusieurs jours avant.
-  // Source de vérité : input.imprevus (la demande) ; sans volume précisé,
-  // la config donne le défaut (work.imprevus.defaultHours).
-  const monumiaDailyMax = cfg.work.monumia.maxHoursPerDay * 60;
-  {
-    for (const im of input.imprevus) {
-      let remaining = Math.max(
-        minBlock,
-        Math.round((im.hoursNeeded ?? cfg.work.imprevus.defaultHours) * 60)
-      );
-      const deadline = im.deadline ?? dates[dates.length - 1];
-      // Fenêtre de pose : jamais le jour J ni la veille (marge min) — la marge
-      // idéale ordonne les jours candidats (tôt d'abord).
-      const limit = dates.filter((d) => d <= deadline).at(-1);
-      const margin = cfg.work.imprevus.marginDaysMin;
-      const lastOk = toLocalIso(addDays(new Date(`${deadline}T12:00:00`), -margin)).slice(0, 10);
-      let pool = days
-        .filter((d) => d.date <= lastOk)
-        .sort((a, b) => a.date.localeCompare(b.date));
-      if (pool.length === 0 && limit) {
-        pool = days.filter((d) => d.date <= limit);
-        notes.push(
-          `« ${im.label} » : marge de ${margin} j avant l'échéance impossible à tenir — posé au plus près quand même.`
-        );
-      }
-      for (const d of pool) {
-        if (remaining < minBlock) break;
-        if ((monumiaPerDay.get(d.date) ?? 0) >= monumiaDailyMax) continue;
-        const place = monPlace(d);
-        if (!place) continue;
-        const s = findSlot(cfg, d, minBlock, place, "autre", d.dayStart, normalEnd);
-        if (s === null) continue;
-        let e = s + minBlock;
-        const cap = Math.min(normalEnd, s + remaining);
-        while (e + 15 <= cap && !conflicts(cfg, d, s, e + 15, place, "autre")) e += 15;
-        add(d, "autre", s, e, {
-          title: im.label,
-          placeId: place,
-          rationale: `Imprévu/TP — pour le ${deadline}, posé tôt pour garder de la marge.`,
-        });
-        remaining -= e - s;
-      }
-      if (remaining >= minBlock) {
-        notes.push(
-          `« ${im.label} » : ${(remaining / 60).toFixed(1)}h n'ont pas pu être casées avant l'échéance.`
-        );
-      }
-    }
-  }
-
-  /* --------- 3) Sorties DEMANDÉES (obligatoires, ne se négocient pas) ------ */
+  /* --------- 2) Sorties DEMANDÉES (obligatoires, ne se négocient pas) ------ */
 
   const eveningDefaults = ["20:00", "23:00"];
   const weekdayEveningPref = [4, 5, 6, 3]; // vendredi, samedi, dimanche, jeudi (idx)
@@ -1011,7 +989,7 @@ export function solveWeek(
       day = day ?? days[4];
     }
     const sMin = hhmm(r.start ?? dec?.start ?? eveningDefaults[0]);
-    const eMin = r.end ? hhmm(r.end) : Math.min(sMin + 180, 23 * 60 + 59);
+    const eMin = r.end === "00:00" ? 1440 : r.end ? hhmm(r.end) : Math.min(sMin + 180, 1440);
     if (r.zone && !cfg.clusters.some((c) => c.id === r.zone)) {
       notes.push(`Sortie « ${r.label} » : zone « ${r.zone} » inconnue de la config — ignorée.`);
     }
@@ -1034,6 +1012,76 @@ export function solveWeek(
       (o) => o.category === "fixed" && o.placeId && placeById(cfg, o.placeId)?.cluster === day.cluster
     );
     if (sc && sc !== day.cluster && sMin >= 17 * 60 && !anchoredInBase) day.cluster = sc;
+  }
+
+  /* --------- 3) Imprévus / TP — la PRIORITÉ, avant sport et Monumia ------- */
+
+  // Un TP à rendre passe avant Monumia et le sport, après les rendez-vous datés,
+  // avec une marge de sécurité avant
+  // l'échéance au plus tard (marginDaysMin), idéalement plusieurs jours avant.
+  // Source de vérité : input.imprevus (la demande) ; sans volume précisé,
+  // la config donne le défaut (work.imprevus.defaultHours).
+  const monumiaDailyMax = cfg.work.monumia.maxHoursPerDay * 60;
+  {
+    for (const im of input.imprevus) {
+      let remaining = Math.max(
+        minBlock,
+        Math.round((im.hoursNeeded ?? cfg.work.imprevus.defaultHours) * 60)
+      );
+      const deadline = im.deadline ?? dates[dates.length - 1];
+      // Une marge de 1 jour permet de travailler jusqu’à la veille incluse.
+      const limit = dates.filter((d) => d <= deadline).at(-1);
+      const margin = cfg.work.imprevus.marginDaysMin;
+      const lastOk = toLocalIso(addDays(new Date(`${deadline}T12:00:00`), -margin)).slice(0, 10);
+      let pool = days
+        .filter((d) => d.date <= lastOk)
+        .sort((a, b) => a.date.localeCompare(b.date));
+      if (pool.length === 0 && limit) {
+        pool = days.filter((d) => d.date <= limit);
+        notes.push(
+          `« ${im.label} » : marge de ${margin} j avant l'échéance impossible à tenir — posé au plus près quand même.`
+        );
+      }
+      // Garder les journées vierges pour regrouper Delos quand les cours
+      // laissent déjà des créneaux de révision sur le campus.
+      const revision = /r[ée]vis|exam/i.test(im.label);
+      if (revision) pool.sort((a,b) => Number(!a.occ.length) - Number(!b.occ.length));
+      const unit = Math.max(15, minBlock);
+      const rounds = revision ? Math.ceil(remaining / unit) : 1;
+      for (let round = 0; round < rounds && remaining >= unit; round++) {
+        const before = remaining;
+        for (const d of pool) {
+          if (remaining < unit) break;
+          if ((monumiaPerDay.get(d.date) ?? 0) >= monumiaDailyMax) continue;
+          const place = monPlace(d);
+          if (!place) continue;
+          const needsLunch = !d.occ.some(o => o.category === "repas");
+          if (revision && needsLunch) reserveLunch(d);
+          const s = findSlot(cfg, d, unit, place, "autre", d.dayStart, normalEnd);
+          if (s === null) {
+            const trial = revision && needsLunch && d.occ.find(o => o.category === "repas");
+            if (trial) removeSession(d, out.find(x => x.id === trial.sessionId)!);
+            continue;
+          }
+          let e = s + unit;
+          const block = revision && remaining > 180 && remaining >= 2 * unit ? Math.min(Math.max(180, unit), remaining - unit) : remaining;
+          const cap = Math.min(normalEnd, s + block);
+          while (e + 15 <= cap && !conflicts(cfg, d, s, e + 15, place, "autre")) e += 15;
+          add(d, "autre", s, e, {
+            title: im.label,
+            placeId: place,
+            rationale: `Imprévu/TP — pour le ${deadline}, posé tôt pour garder de la marge.`,
+          });
+          remaining -= e - s;
+        }
+        if (remaining === before) break;
+      }
+      if (remaining > 0) {
+        notes.push(
+          `« ${im.label} » : ${(remaining / 60).toFixed(1)}h n'ont pas pu être casées avant l'échéance.`
+        );
+      }
+    }
   }
 
   /* --------------------- 3 bis) Demi-journées Delos --------------------- */
@@ -1072,6 +1120,9 @@ export function solveWeek(
       let n = 0;
       for (const w of wins) {
         if (n >= maxN || placed + n >= nHalf) break;
+        const zone = placeById(cfg, delosPlace)?.cluster;
+        const outside = day.occ.filter(o => o.placeId && placeById(cfg, o.placeId)?.cluster !== zone);
+        if (outside.some(o => o.end <= w.s) && outside.some(o => o.start >= w.e)) continue;
         if (conflicts(cfg, day, w.s, w.e, delosPlace, "delos")) continue;
         add(day, "delos", w.s, w.e, { title: "Delos (présentiel)", placeId: delosPlace, rationale });
         n++;
@@ -1156,6 +1207,7 @@ export function solveWeek(
     function delosDayKey(d: Day): number {
       return (
         (d.weekend ? 100 : 0) +
+        (isFixedHoliday(d.date) ? 50 : 0) +
         (fixedSportWeekdays.has(WEEKDAYS[weekdayIdx(d.date)]) ? 10 : 0) +
         (d.occ.length > 0 ? 1 : 0) -
         // Replanification : là où Delos était déjà, avant tout autre jour.
@@ -1209,7 +1261,7 @@ export function solveWeek(
   for (const a of acts) {
     for (let i = 0; i < desiredCount(a); i++) desired.push(a);
   }
-  const voulu = acts.filter((a) => a.status === "voulu" && !excluded.has(a.id));
+  const voulu = acts.filter((a) => a.status === "voulu" && !excluded.has(a.id) && !forcedCount.has(a.id));
   let vi = 0;
   while (desired.length < cfg.sport.sessionsPerWeekMin && voulu.length > 0) {
     desired.push(voulu[vi % voulu.length]);
@@ -1217,12 +1269,31 @@ export function solveWeek(
   }
   // Les activités à créneau IMPOSÉ (natation avec la fac) réservent leur slot
   // en premier : une séance flexible (salle) ne viendra pas le leur voler.
-  const wantSport = desired
-    .sort((a, b) => (a.fixedSlot ? 0 : 1) - (b.fixedSlot ? 0 : 1))
-    .slice(0, cfg.sport.sessionsPerWeekMax);
+  // Un premier tour par discipline avant de distribuer les séances supplémentaires.
+  const existingSports = fixed.filter(f => f.sportId && actById.has(f.sportId));
+  for (const event of existingSports) {
+    const index = desired.findIndex(a => a.id === event.sportId);
+    if (index >= 0) desired.splice(index, 1);
+  }
+  const seen = new Set<string>();
+  for (const event of existingSports) {
+    const kind = actById.get(event.sportId!)?.discipline;
+    if (kind) seen.add(kind);
+  }
+  const rotation = desired.map(a => {
+    const repeat = !!a.discipline && seen.has(a.discipline);
+    if (a.discipline) seen.add(a.discipline);
+    return { a, rank: (repeat ? 2 : 0) + (a.fixedSlot ? 0 : 1) };
+  });
+  const wantSport = rotation.sort((a,b) => a.rank - b.rank)
+    .map(row => row.a)
+    .slice(0, Math.max(0, cfg.sport.sessionsPerWeekMax - existingSports.length));
 
   // Suivi de récupération (minutes absolues sur la semaine).
-  const sportAbs: Array<{ actId: string; s: number; e: number }> = [];
+  const sportAbs = existingSports.map(event => {
+    const base = dates.indexOf(event.start.slice(0,10)) * 1440;
+    return { actId: event.sportId!, s: base + hhmm(event.start.slice(11,16)), e: base + hhmm(event.end.slice(11,16)) };
+  });
   const restOk = (act: SportActivity, dayIdx: number, s: number, e: number): boolean => {
     const min = act.minRestHours * 60;
     const as = dayIdx * 1440 + s;
@@ -1237,7 +1308,7 @@ export function solveWeek(
   const eligibleForSport = (act: SportActivity, day: Day): boolean => {
     // Le week-end reste léger : pas d'activité « à lieu » (salle/piscine), seule
     // la course (sans lieu, dehors) est tolérée le matin.
-    if (day.weekend && act.placeIds.length > 0) return false;
+    if (day.weekend && !act.discipline && act.placeIds.length > 0) return false;
     // Jour Paris : seules les activités praticables à Paris (ou sans lieu).
     if (delosDates.has(day.date) && act.placeIds.length > 0) {
       if (clusterOfPlace(act.placeIds[0]) !== "paris") return false;
@@ -1315,7 +1386,9 @@ export function solveWeek(
     if (s === null || !restOk(act, d.idx, s, s + dur)) return false;
     const sess = add(d, "sport", s, s + dur, { title: act.name, activityId: act.id, placeId: place, rationale });
     reserveLunch(d);
-    if (!d.occ.some((o) => o.category === "repas")) {
+    const meal = d.occ.find(o => o.category === "repas");
+    if (!meal || (act.discipline === "running" && meal.start < s + dur + cfg.sport.bufferAfterMin)) {
+      if (meal) removeSession(d, out.find(x => x.id === meal.sessionId)!);
       removeSession(d, sess);
       return false;
     }
@@ -1355,8 +1428,24 @@ export function solveWeek(
     return true;
   };
 
-  for (const act of wantSport) {
-    const dur = act.durationMin;
+  const triedFixed = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const event of existingSports) {
+    const a = actById.get(event.sportId!)!;
+    if (a.discipline) counts.set(a.discipline, (counts.get(a.discipline) ?? 0) + 1);
+    if (a.fixedSlot && WEEKDAYS[weekdayIdx(event.start.slice(0,10))] === a.fixedSlot.weekday)
+      triedFixed.add(a.id);
+  }
+  for (const requested of wantSport) {
+    const kind = requested.discipline;
+    if (kind && (counts.get(kind) ?? 0) >= 2) continue;
+    // Un créneau de fac ne peut servir deux fois. La deuxième nage est libre.
+    const act = kind === "swimming" && triedFixed.has(requested.id)
+      ? { ...requested, fixedSlot: null } : requested;
+    if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    triedFixed.add(act.id);
+    // La préparation est incluse dans le bloc. La douche est réservée par conflicts.
+    let dur = act.durationMin + (kind === "running" ? 5 : 0);
     const place = act.placeIds[0]; // undefined pour la course
 
     // Créneau imposé (ex: natation avec la fac) : jour + heure figés. Une
@@ -1375,11 +1464,19 @@ export function solveWeek(
       const target = days.find((d) => WEEKDAYS[weekdayIdx(d.date)] === act.fixedSlot!.weekday);
       if (target) {
         const s = hhmm(act.fixedSlot.start);
-        const e = hhmm(act.fixedSlot.end);
+        const e = kind === "swimming" ? s + dur : hhmm(act.fixedSlot.end);
+        if (e > hhmm(act.fixedSlot.end)) {
+          notes.push(act.name + " : créneau trop court.");
+          continue;
+        }
         if (!conflicts(cfg, target, s, e, place, "sport") && restOk(act, target.idx, s, e)) {
           add(target, "sport", s, e, { title: act.name, activityId: act.id, placeId: place, rationale: "Créneau imposé." });
           sportAbs.push({ actId: act.id, s: target.idx * 1440 + s, e: target.idx * 1440 + e });
         } else {
+          if (kind === "swimming") {
+            counts.set(kind, counts.get(kind)! - 1);
+            wantSport.push({ ...act, fixedSlot: null });
+          }
           notes.push(`${act.name} : créneau imposé (${act.fixedSlot.weekday} ${act.fixedSlot.start}) indisponible cette semaine.`);
         }
       }
@@ -1436,48 +1533,66 @@ export function solveWeek(
         // l'utilisateur n'a pas demandé de bouger.
         const kept = prevSportDates.get(act.id)?.has(d.date) ? -1e5 : 0;
         // On privilégie la semaine (week-end pénalisé pour keepLight).
-        return { d, key: sportCount * 1000 - spread + kept + (d.weekend ? 1e6 : 0) };
+        return { d, key: sportCount * 1000 - spread + kept + (d.weekend && !act.discipline ? 1e6 : 0) };
       })
       .sort((a, b) => a.key - b.key);
 
     let done = false;
-    for (const { d } of scored) {
-      const lo = Math.max(open, d.dayStart);
-      const hi = Math.min(close, normalEnd);
-      let s: number | null = null;
-      // Le sport se fait AVANT LE DÉJEUNER, par principe : le matin quand
-      // l'activité s'y prête, sinon au creux de midi, collé au dernier bloc du
-      // matin, le déjeuner juste après — l'après-midi reste un grand bloc de
-      // travail et on évite l'heure de pointe. Vécu : la natation tombait à
-      // 14h30 par défaut les jours de cours, alors que 12h15 en sortant du
-      // cours était exactement ce que voulait l'utilisateur.
-      if (act.morningOk) {
-        s = findSportSlot(act, d, dur, place, lo, Math.min(11 * 60 + 30, hi));
-      }
-      if (s === null && placeCreux(act, d, dur, place, lo, hi, "Séance de la semaine (creux de midi).", true)) {
+    // Si la séance habituelle ne tient nulle part, essayer 30 minutes de course.
+    const durations = kind === "running" && dur > 35 ? [dur, 35] : [dur];
+    for (const candidate of durations) {
+      dur = candidate;
+      for (const { d } of scored) {
+        const lo = Math.max(open, d.dayStart);
+        const hi = Math.min(close, normalEnd);
+        let s: number | null = null;
+        // Le sport se fait AVANT LE DÉJEUNER, par principe : le matin quand
+        // l'activité s'y prête, sinon au creux de midi, collé au dernier bloc du
+        // matin, le déjeuner juste après — l'après-midi reste un grand bloc de
+        // travail et on évite l'heure de pointe. Vécu : la natation tombait à
+        // 14h30 par défaut les jours de cours, alors que 12h15 en sortant du
+        // cours était exactement ce que voulait l'utilisateur.
+        if (act.morningOk) {
+          s = findSportSlot(act, d, dur, place, lo, Math.min(11 * 60 + 30, hi));
+        }
+        if (s === null && placeCreux(act, d, dur, place, lo, hi, "Séance de la semaine (creux de midi).", true)) {
+          done = true;
+          break;
+        }
+        if (s === null) {
+          // Fin d'après-midi, AU PLUS TÔT : la séance se colle juste après le
+          // travail (pas de séance à 21h qui laisse un trou béant en soirée).
+          // Jamais sur le créneau du midi : une course à 12h15 après un bloc du
+          // matin repoussait le déjeuner à 13h15 (vécu, semaine vide).
+          const eveLo = act.morningOk ? Math.max(lo, MIDDAY.end) : Math.max(lo, 16 * 60 + 30);
+          s = findSportSlot(act, d, dur, place, eveLo, hi);
+        }
+        if (s === null) {
+          // À midi la course doit obligatoirement passer par placeCreux.
+          if (kind === "running") continue;
+          // Dernier recours : n'importe où dans la fenêtre praticable.
+          s = findSportSlot(act, d, dur, place, lo, hi);
+        }
+        if (s === null) continue;
+        if (!restOk(act, d.idx, s, s + dur)) continue;
+        add(d, "sport", s, s + dur, { title: act.name, activityId: act.id, placeId: place, rationale: "Séance de la semaine." });
+        sportAbs.push({ actId: act.id, s: d.idx * 1440 + s, e: d.idx * 1440 + s + dur });
         done = true;
         break;
       }
-      if (s === null) {
-        // Fin d'après-midi, AU PLUS TÔT : la séance se colle juste après le
-        // travail (pas de séance à 21h qui laisse un trou béant en soirée).
-        // Jamais sur le créneau du midi : une course à 12h15 après un bloc du
-        // matin repoussait le déjeuner à 13h15 (vécu, semaine vide).
-        const eveLo = act.morningOk ? Math.max(lo, MIDDAY.end) : Math.max(lo, 16 * 60 + 30);
-        s = findSportSlot(act, d, dur, place, eveLo, hi);
-      }
-      if (s === null) {
-        // Dernier recours : n'importe où dans la fenêtre praticable.
-        s = findSportSlot(act, d, dur, place, lo, hi);
-      }
-      if (s === null) continue;
-      if (!restOk(act, d.idx, s, s + dur)) continue;
-      add(d, "sport", s, s + dur, { title: act.name, activityId: act.id, placeId: place, rationale: "Séance de la semaine." });
-      sportAbs.push({ actId: act.id, s: d.idx * 1440 + s, e: d.idx * 1440 + s + dur });
-      done = true;
-      break;
+      if (done) break;
     }
-    if (!done) emit("info", `sport: impossible de caser ${act.name} cette semaine`);
+    if (!done) {
+      notes.push(act.name + " : pas de créneau compatible cette semaine.");
+      emit("info", `sport: impossible de caser ${act.name} cette semaine`);
+    }
+  }
+
+  for (const s of out.filter(s => s.category === "sport")) {
+    const a = actById.get(s.activityId ?? "");
+    if (a?.discipline === "running") {
+      s.rationale = `5 min de préparation incluses, ${(Date.parse(s.end) - Date.parse(s.start)) / 60000 - 5} min de course, puis ${cfg.sport.bufferAfterMin} min réservées pour la douche.`;
+    }
   }
 
   /* ---------- Déjeuner (1re passe) : après le sport, AVANT Delos distant ---
@@ -1518,6 +1633,7 @@ export function solveWeek(
     ).sort(
       (a, b) =>
         Number(a.weekend) - Number(b.weekend) ||
+        Number(isFixedHoliday(a.date)) - Number(isFixedHoliday(b.date)) ||
         Number(!prevRemoteDates.has(a.date)) - Number(!prevRemoteDates.has(b.date))
     );
 
@@ -1529,7 +1645,7 @@ export function solveWeek(
       for (let i = 0; i < count; i++) {
         const day = weekdays.find(
           (d) =>
-            !taken.has(d.date) &&
+            !taken.has(d.date) && (!cfg.work.projects || !delosDates.has(d.date)) &&
             findSlot(cfg, d, blockMin, remotePlace, "delos", d.dayStart, normalEnd) !== null
         );
         if (!day) return false;
@@ -1589,7 +1705,7 @@ export function solveWeek(
     while (remoteDone + blockMin <= totalMin) {
       let posed = false;
       for (const d of weekdays) {
-        if (usedRemote.has(d.date)) continue;
+        if (usedRemote.has(d.date) || (cfg.work.projects && delosDates.has(d.date))) continue;
         const s = findSlot(cfg, d, blockMin, remotePlace, "delos", d.dayStart, normalEnd);
         if (s === null) continue;
         add(d, "delos", s, s + blockMin, {
@@ -1628,19 +1744,18 @@ export function solveWeek(
 
   const mon = cfg.work.monumia;
   const dailyMax = mon.maxHoursPerDay * 60;
-  const weekMax = mon.maxHoursPerWeek * 60;
+  const weekMax = (mon.maximize ? mon.maxHoursPerWeek : mon.minHoursPerWeek) * 60;
   const weekMin = mon.minHoursPerWeek * 60;
   // Cible : imposée par l'optimiseur (grille de cibles — c'est le score qui
   // décide du volume, Monumia est la variable d'ajustement), sinon plafond si
-  // maximize, sinon plancher + 2h de marge (le pas de minBlock ne doit jamais
-  // nous faire retomber SOUS le plancher).
+  // maximize, sinon demande exacte.
   const target = clamp(
     args.monumiaTargetHours !== undefined
       ? Math.round(args.monumiaTargetHours * 60)
       : mon.maximize
         ? weekMax
-        : weekMin + 120,
-    Math.min(weekMin + 120, weekMax),
+        : weekMin,
+    Math.min(weekMin, weekMax),
     weekMax
   );
   const chunk = 240; // on pose par blocs ≤ 4h pour étaler la charge
@@ -1652,13 +1767,15 @@ export function solveWeek(
 
   // Pose un bloc Monumia sur `day` (le plus tôt possible), renvoie les min posées.
   const addMonumiaBlock = (day: Day, maxDur: number): number => {
-    if (maxDur < minBlock) return 0;
+    const required = mon.maximize ? Math.max(15, minBlock) : Math.max(15, Math.min(minBlock, weekMax - weekTotal));
+    if (maxDur < required) return 0;
     const place = monPlace(day);
     if (!place) return 0;
     reserveLunch(day); // garantit un midi libre avant de remplir la journée
-    const s = findSlot(cfg, day, minBlock, place, "monumia", day.dayStart, normalEnd);
+    const s = (!mon.maximize ? findSlot(cfg, day, maxDur, place, "monumia", day.dayStart, normalEnd) : null)
+      ?? findSlot(cfg, day, required, place, "monumia", day.dayStart, normalEnd);
     if (s === null) return 0;
-    let e = s + minBlock;
+    let e = s + required;
     const cap = Math.min(normalEnd, s + maxDur);
     while (e + 15 <= cap && !conflicts(cfg, day, s, e + 15, place, "monumia")) e += 15;
     add(day, "monumia", s, e, { title: "Monumia", placeId: place, rationale: "Bloc de travail Monumia." });
@@ -1791,6 +1908,57 @@ export function solveWeek(
     );
   }
 
+  // Projets sans lieu imposé. Comparer tous les jours avant de fractionner.
+  // Deux passes : satisfaire les minima de tous avant les objectifs souples.
+  const projects = cfg.work.projects ?? [];
+  const placed = new Map<string, number>();
+  for (const project of projects) {
+    const already = fixed.filter(f => f.title.trim().toLowerCase() === project.name.toLowerCase())
+      .reduce((n,f) => n + (Date.parse(f.end) - Date.parse(f.start)) / 60000, 0);
+    placed.set(project.id, already);
+  }
+  for (const phase of ["min", "target"] as const) {
+    for (const project of projects) {
+      let remaining = project[phase] * 60 - placed.get(project.id)!;
+      // Éviter de couper l'objectif en deux si le minimum tient dans le même bloc.
+      if (phase === "min" && remaining > 0 && projects.length === 1)
+        remaining = project.target * 60 - placed.get(project.id)!;
+      const minimum = Math.max(15, Math.min(project.target * 60, minBlock));
+      while (remaining >= minimum) {
+        let best: { day: Day; start: number; duration: number; score: number } | undefined;
+        for (const day of days) {
+          const lunch = !day.occ.some(o => o.category === "repas");
+          if (lunch) reserveLunch(day);
+          const trial = lunch ? day.occ.find(o => o.category === "repas") : undefined;
+          const available = Math.floor((normalEnd - day.dayStart) / 15) * 15;
+          for (let duration = Math.min(remaining, available); duration >= minimum; duration -= 15) {
+            if (best && duration < best.duration) break;
+            if (duration < remaining && remaining - duration < minimum && remaining >= 2 * minimum) continue;
+            const start = findSlot(cfg, day, duration, undefined, "autre", day.dayStart, normalEnd);
+            if (start === null) continue;
+            // À durée comparable on protège le week-end, puis on réduit les trous.
+            const next = day.occ.filter(o => o.start >= start + duration).sort((a,b) => a.start - b.start)[0];
+            const gap = next ? Math.max(0, next.start - start - duration - 30) : 0;
+            const score = duration * 100 - start - (day.weekend || isFixedHoliday(day.date) ? 1400 : 0)
+              - Math.min(300, gap * 4) - (start + duration > 1200 ? 300 : 0);
+            if (!best || score > best.score) best = { day, start, duration, score };
+            break;
+          }
+          if (trial) removeSession(day, out.find(s => s.id === trial.sessionId)!);
+        }
+        if (!best) break;
+        const { day, start, duration } = best;
+        reserveLunch(day);
+        add(day, "autre", start, start + duration, { title: project.name, activityId: "project:" + project.id,
+          rationale: "Objectif hebdomadaire, session longue privilégiée." });
+        placed.set(project.id, placed.get(project.id)! + duration);
+        remaining -= duration;
+      }
+      if (phase === "target" && remaining > 0)
+        notes.push(`${project.name} : il manque ${remaining} min pour atteindre l’objectif.`);
+    }
+  }
+
   /* ------------- 7) Déjeuners sans lieu : là où on se trouve -------------- */
 
   // Un déjeuner réservé sur une journée encore vide n'avait pas de lieu ; les
@@ -1803,7 +1971,7 @@ export function solveWeek(
       const eatable = (x: Occ) => x.placeId && x.category !== "sport" && x !== o;
       const before = day.occ.filter((x) => eatable(x) && x.end <= o.start).sort((a, b) => b.end - a.end)[0];
       const after = day.occ.filter((x) => eatable(x) && x.start >= o.end).sort((a, b) => a.start - b.start)[0];
-      const cands = [before?.placeId, after?.placeId, monPlace(day) ?? undefined].filter(
+      const cands = [before?.placeId, after?.placeId, cfg.work.projects ? undefined : monPlace(day) ?? undefined].filter(
         (p, i, arr): p is string => !!p && arr.indexOf(p) === i
       );
       const idx = day.occ.indexOf(o);
@@ -1831,14 +1999,15 @@ export function solveWeek(
       "(aucune erreur)"
   );
 
+  // Les trajets impossibles participent au choix du candidat et bloquent la validation automatique.
+  const travel = buildTravelEvents(cfg, out, fixed, notes, violations);
   const warns = violations.filter((v) => v.severity === "warn").map((v) => v.message);
   const unresolved = violations
     .filter((v) => v.severity === "error")
     .map((v) => `Non résolu : ${v.message}`);
 
-  // Trajets inter-zones : générés APRÈS le verdict (blocs d'affichage, non
-  // soumis aux règles) puis fondus dans la sortie triée.
-  const withTravel = [...out, ...buildTravelEvents(cfg, out, fixed, notes)].sort((a, b) =>
+  // Les trajets réalisables sont inclus dans la sortie triée.
+  const withTravel = [...out, ...travel].sort((a, b) =>
     a.start.localeCompare(b.start)
   );
 

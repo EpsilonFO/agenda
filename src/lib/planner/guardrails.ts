@@ -138,7 +138,7 @@ function byDay(items: Item[]): Map<string, Item[]> {
 export type RequestedSortie = { label: string; day?: string | null };
 
 /** Imprévu/TP demandé — posé tôt dans la semaine, avec marge avant l'échéance. */
-export type ImprevuRequest = { label: string; deadline?: string | null };
+export type ImprevuRequest = { label: string; hoursNeeded?: number; deadline?: string | null };
 /** Un rendez-vous à heure fixe demandé pour la semaine (voir checkEngagements). */
 export type EngagementRequest = { label: string; day: string; start: string };
 
@@ -376,7 +376,10 @@ function checkWorkBlocks(ctx: Ctx): void {
     // est exactement ce qui a été demandé, pas un créneau trop court.
     if (isEngagement(ctx, s)) continue;
     const dur = durationMin(s);
-    if (dur < min) {
+    const requested = s.category === "monumia" && !ctx.cfg.work.monumia.maximize
+      ? ctx.cfg.work.monumia.minHoursPerWeek
+      : ctx.cfg.work.projects?.find(p => s.activityId === "project:" + p.id)?.target;
+    if (dur < min && !(requested && dur === requested * 60)) {
       push(
         ctx,
         "work-min-block",
@@ -707,19 +710,20 @@ function checkSport(ctx: Ctx): void {
     .filter((s) => s.category === "sport")
     .sort((a, b) => a.start.localeCompare(b.start));
 
-  if (sessions.length < sport.sessionsPerWeekMin) {
+  const total = sessions.length + ctx.fixed.filter(f => f.sportId).length;
+  if (total < sport.sessionsPerWeekMin) {
     push(
       ctx,
       "sport-quota",
       "warn",
-      `${sessions.length} séance(s) de sport sur ${sport.sessionsPerWeekMin}-${sport.sessionsPerWeekMax} visées.`
+      `${total} séance(s) de sport sur ${sport.sessionsPerWeekMin}-${sport.sessionsPerWeekMax} visées.`
     );
-  } else if (sessions.length > sport.sessionsPerWeekMax) {
+  } else if (total > sport.sessionsPerWeekMax) {
     push(
       ctx,
       "sport-quota",
       "warn",
-      `${sessions.length} séances de sport — le max est ${sport.sessionsPerWeekMax}.`
+      `${total} séances de sport — le max est ${sport.sessionsPerWeekMax}.`
     );
   }
 
@@ -769,11 +773,13 @@ function checkSport(ctx: Ctx): void {
       }
     }
 
-    if (act.fixedSlot) {
+    if (act.fixedSlot && (act.discipline !== "swimming" ||
+        s.start.slice(11, 16) === act.fixedSlot.start && weekdayOf(s.start) === act.fixedSlot.weekday)) {
       const ok =
         weekdayOf(s.start) === act.fixedSlot.weekday &&
         s.start.slice(11, 16) === act.fixedSlot.start &&
-        s.end.slice(11, 16) === act.fixedSlot.end;
+        (act.discipline === "swimming" ? s.end.slice(11, 16) <= act.fixedSlot.end :
+          s.end.slice(11, 16) === act.fixedSlot.end);
       if (!ok) {
         push(
           ctx,
@@ -913,6 +919,8 @@ function checkImprevus(ctx: Ctx, imprevus: ImprevuRequest[]): void {
       );
       continue;
     }
+    if (im.hoursNeeded && blocks.reduce((n,s) => n + durationMin(s), 0) < im.hoursNeeded * 60)
+      push(ctx, "imprevu-deadline", "error", `« ${im.label} » : les ${im.hoursNeeded} h demandées ne sont pas toutes placées.`);
     for (const s of blocks) {
       if (dayKey(s.start) > limit) {
         push(
@@ -1011,6 +1019,13 @@ export function checkWeekPlan(
   checkHoles(ctx);
   checkDelos(ctx);
   checkMonumia(ctx);
+  for (const project of cfg.work.projects ?? []) {
+    const planned = sessions.filter(s => s.activityId === "project:" + project.id);
+    const existing = fixed.filter(f => f.title.trim().toLowerCase() === project.name.toLowerCase());
+    const hours = [...planned, ...existing].reduce((n,s) => n + durationMin(s), 0) / 60;
+    if (hours < project.min || hours > project.max)
+      push(ctx, "project-volume", "error", `${project.name} : ${hours} h au lieu de ${project.min} à ${project.max} h.`);
+  }
   checkSport(ctx);
   checkSorties(ctx);
   checkRequestedSorties(ctx);

@@ -4,14 +4,12 @@
  * posé ensuite ; heure de pointe évitée.
  */
 
-import { readFileSync } from "node:fs";
+import { legacyWeek as realCfg } from "./__fixtures__/legacyWeek";
 import { describe, expect, it } from "vitest";
-import { parseLifeConfig } from "./config";
 import { WeekInputSchema } from "./contracts";
 import { solveWeek } from "./solver";
 import type { FixedItem } from "./types";
 
-const realCfg = parseLifeConfig(JSON.parse(readFileSync("data/life-config.json", "utf8")));
 const minOf = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
 const errorsOf = (vs: { severity: string }[]) => vs.filter((v) => v.severity === "error");
 

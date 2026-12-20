@@ -38,8 +38,7 @@ function clamp(x: number, lo: number, hi: number): number {
 
 /**
  * Cibles Monumia (heures/semaine) explorées, par ordre DÉCROISSANT (à score
- * égal, on garde le plus d'heures). Sans maximize : le plancher + 2h seul
- * (comportement historique). Avec : `cfg.solver.monumiaTargetsHours` si
+ * égal, on garde le plus d'heures). Sans maximize : le plancher exact. Avec : `cfg.solver.monumiaTargetsHours` si
  * renseigné, sinon 4 paliers du plancher (+2h de marge, comme le solveur) au
  * plafond, arrondis à la demi-heure.
  */
@@ -47,7 +46,7 @@ export function monumiaTargets(cfg: LifeConfig): number[] {
   const { minHoursPerWeek, maxHoursPerWeek, maximize } = cfg.work.monumia;
   const lo = Math.min(minHoursPerWeek + 2, maxHoursPerWeek);
   const hi = maxHoursPerWeek;
-  if (!maximize) return [lo];
+  if (!maximize) return [minHoursPerWeek];
   const explicit = cfg.solver.monumiaTargetsHours;
   const values = new Set<number>();
   if (explicit && explicit.length > 0) {
