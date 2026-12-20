@@ -26,6 +26,9 @@ export async function middleware(req: NextRequest) {
 
   const { pathname } = req.nextUrl;
 
+  // Cette route vérifie son propre jeton, même en développement.
+  if (pathname === "/api/josiane/dictee" && req.method === "POST") return NextResponse.next();
+
   const isPublic =
     PUBLIC_PATHS.includes(pathname) ||
     PUBLIC_FILES.includes(pathname) ||
