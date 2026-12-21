@@ -8,6 +8,7 @@ vi.mock("../../../../lib/agent", () => ({
   runAgent: vi.fn(async () => ({ reply: "Ajouté", changed: true, actions: [] })),
 }));
 vi.mock("../../../../lib/store", () => ({
+  listSessions: vi.fn(async () => [{ id: "s1" }]),
   createSession: vi.fn(async () => ({ id: "s1" })),
   appendChatHistory: vi.fn(),
 }));
@@ -19,11 +20,11 @@ vi.mock("../../../../lib/summary", () => ({
 vi.mock("../../../../lib/google/sync", () => ({ requestSyncSoon: vi.fn() }));
 
 const token = "a".repeat(64);
-function send(text: string, key = token) {
+function send(text: string, key = token, conversation?: string) {
   return POST(new Request("https://agenda.test/api/josiane/dictee", {
     method: "POST",
     headers: { Authorization: "Bearer " + key },
-    body: JSON.stringify({ text, mode: "council", sessionId: "ignored" }),
+    body: JSON.stringify({ text, conversation, mode: "council", sessionId: "ignored" }),
   }));
 }
 
@@ -57,4 +58,17 @@ it("envoie la dictée à Josiane, conserve l'échange et déclenche la synchroni
   expect(appendChatHistory).toHaveBeenLastCalledWith("josiane",
     expect.objectContaining({ role: "assistant", content: "Ajouté" }), "s1");
   expect(requestSyncSoon).toHaveBeenCalledOnce();
+});
+
+it("réutilise la même session pour Répondre et refuse une session inconnue", async () => {
+  vi.stubEnv("JOSIANE_SHORTCUT_TOKEN", token);
+  const first = await (await send("Natation demain", token, "new")).json();
+  expect(first).toEqual({ conversation: "s1", reply: "Ajouté" });
+  const next = await send("Plutôt à 19 h", token, first.conversation);
+  expect(await next.json()).toEqual(first);
+  expect(appendChatHistory).toHaveBeenNthCalledWith(3, "josiane",
+    expect.objectContaining({ role: "user", content: "Plutôt à 19 h" }), "s1");
+  expect((await send("Oui", token, "absente")).status).toBe(404);
+  expect(createSession).toHaveBeenCalledOnce();
+  expect(runAgent).toHaveBeenCalledTimes(2);
 });
