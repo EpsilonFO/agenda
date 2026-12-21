@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { agentTurn } from "../../../../lib/agentTurn";
-import { createSession } from "../../../../lib/store";
+import { createSession, listSessions } from "../../../../lib/store";
 import { provisionalTitle } from "../../../../lib/summary";
 
 export const maxDuration = 300;
@@ -28,9 +28,22 @@ export async function POST(req: Request) {
     dateStyle: "short", timeStyle: "medium",
   }).format(new Date()).replace(" ", "T");
 
-  const session = await createSession("josiane", provisionalTitle(content));
+  // Sans le champ conversation, les anciens raccourcis attendent du texte brut.
+  const conversation = body.conversation;
+  if (conversation !== undefined && typeof conversation !== "string") {
+    return reply("Identifiant de conversation invalide.", 400);
+  }
+  const session = conversation === undefined || conversation === "new"
+    ? await createSession("josiane", provisionalTitle(content))
+    : (await listSessions("josiane")).find(s => s.id === conversation);
+  if (!session) return reply("Conversation introuvable. Relance le raccourci.", 404);
+
   const result = await agentTurn([{ role: "user", content }], {
     mode: "josiane", sessionId: session.id, now,
   });
-  return reply(result.reply);
+  if (conversation === undefined) return reply(result.reply);
+  return Response.json(
+    { conversation: session.id, reply: result.reply },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }

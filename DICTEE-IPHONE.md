@@ -32,3 +32,23 @@ Exécute le raccourci une première fois et accepte les demandes d’accès à l
 Fais un appui long sur l’écran d’accueil, puis choisis **Modifier → Ajouter un widget → Raccourcis**. Ajoute le petit widget, fais un appui long dessus et sélectionne **Modifier le widget → Dicter à Josiane**. Les intitulés varient selon la version d’iOS.
 
 Si la réponse tarde ou si le raccourci expire, vérifie l’agenda avant de répéter ta demande pour éviter un doublon.
+
+## 4. Ajouter un bouton Répondre (facultatif)
+
+Après déploiement de la version qui accepte le champ `conversation`, modifie ton raccourci existant. Garde son URL, sa méthode POST et son en-tête Authorization. Supprime **Afficher le résultat** et organise les actions dans cet ordre.
+
+1. **Texte** → écris `new` en minuscules.
+2. **Définir la variable** → nomme-la **Conversation** et donne-lui le texte de l’étape 1.
+3. **Répéter** → choisis 10 fois pour autoriser jusqu’à 10 messages. Glisse toutes les actions suivantes entre **Répéter** et **Fin de répétition**.
+   1. **Dicter du texte** → conserve l’action actuelle.
+   2. **Obtenir le contenu de l’URL** → garde le champ JSON `text` lié à **Texte dicté**. Ajoute au même niveau un deuxième champ de type Texte, clé `conversation`, valeur **Conversation** sélectionnée dans les variables.
+   3. **Obtenir la valeur du dictionnaire** → clé `conversation`, dictionnaire **Contenu de l’URL**.
+   4. **Définir la variable** → remplace la valeur de **Conversation** par le résultat de l’étape précédente.
+   5. **Obtenir la valeur du dictionnaire** → clé `reply`. Pour le dictionnaire, sélectionne à nouveau **Contenu de l’URL** avec le sélecteur de variables. L’entrée automatique contient seulement l’identifiant.
+   6. **Choisir dans le menu** → utilise la valeur obtenue à l’étape précédente comme invite. Crée deux options.
+      - **Répondre** → laisse cette branche vide. En arrivant à la fin de la boucle, le raccourci relance la dictée.
+      - **OK** → ajoute **Arrêter ce raccourci** dans cette branche.
+
+Vérifie que **Fin du menu** est juste avant **Fin de répétition**. Le bouton OK ferme l’échange. Les actions déjà effectuées par Josiane restent enregistrées.
+
+Teste avec « Qu’est-ce que j’ai demain ? », puis **Répondre** et « Et le lendemain ? ». Les deux questions doivent apparaître dans le même fil. Chaque nouveau lancement du widget repart avec une nouvelle conversation.
