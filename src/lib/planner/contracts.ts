@@ -18,7 +18,7 @@ const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "format HH:MM attendu
 
 /**
  * Catégorie de session, tolérante aux libellés naturels du modèle de retouche :
- * « déjeuner »/« repas » → repas, « cours » → autre, « travail » → monumia.
+ * « déjeuner »/« repas » → repas, « cours » → autre, « travail » → autre.
  */
 const SessionCategorySchema = z.preprocess((v) => {
   if (typeof v !== "string") return v;
@@ -33,7 +33,7 @@ const SessionCategorySchema = z.preprocess((v) => {
   if (n.includes("dej") || n.includes("repas") || n.includes("lunch") || n.includes("diner"))
     return "repas";
   if (n.includes("cours") || n.includes("class")) return "autre";
-  if (n.includes("travail") || n === "work") return "monumia";
+  if (n.includes("travail") || n === "work") return "autre";
   if (n.includes("loisir") || n.includes("perso") || n.includes("soiree")) return "sortie";
   return n;
   // "trajet" est produit par le solveur (blocs inter-zones) : le contrat doit
@@ -209,13 +209,13 @@ export const WeekInputSchema = z.object({
       // Marine peut légitimement tomber à 0 (semaine où elle est absente) —
       // c'est un rappel doux, jamais une obligation vidée.
       sortiesMarineMin: z.number().int().min(0).optional(),
-      // Sport et Monumia gardent un plancher : les zéroter était l'hallucination
-      // qui vidait la semaine. On peut réduire, pas supprimer.
+      projectHours: z.record(z.string(), z.number().min(0).max(168).multipleOf(0.25)).optional(),
+      // Le minimum sportif reste protégé.
       sportSessionsMax: z.number().int().min(2).optional(),
-      monumiaMinHours: z.number().min(20).optional(),
+      monumiaMinHours: z.number().min(0).optional(),
       // « Semaine légère » : plafonne les cibles Monumia que l'optimiseur
       // explore (jamais sous le plancher de la config).
-      monumiaMaxHours: z.number().min(20).optional(),
+      monumiaMaxHours: z.number().min(0).optional(),
       // PLACEMENT Delos (le quota reste intouchable) : regrouper ou non les
       // demi-journées sur une même journée ; autoriser le week-end en dernier
       // recours (« semaine impossible autrement »).
@@ -292,7 +292,12 @@ export function applyReplanPatch(input: WeekInput, patch: ReplanPatch): WeekInpu
     ...patch.engagementsAjoutes,
   ];
   if (patch.sport) next.sport = patch.sport;
-  if (patch.overrides) next.overrides = { ...next.overrides, ...patch.overrides };
+  if (patch.overrides) {
+    const projects = next.overrides.projectHours;
+    next.overrides = { ...next.overrides, ...patch.overrides };
+    if (patch.overrides.projectHours)
+      next.overrides.projectHours = { ...projects, ...patch.overrides.projectHours };
+  }
   if (patch.voitureDispo !== undefined) next.voitureDispo = patch.voitureDispo;
   if (patch.notes) next.notes = [next.notes, patch.notes].filter(Boolean).join("\n");
   next.decisions = {

@@ -25,7 +25,7 @@ import type { AgentName, EventItem, WeekPlan, WorkoutPlan } from "../types";
 /** Catégories d'événements qui relèvent de chaque agent (v2 + héritage v1). */
 const CATEGORIES: Record<AgentName, string[]> = {
   jannik: ["sport"],
-  emilien: ["delos", "monumia", "travail", "cours"],
+  emilien: ["delos", "jevstral", "monumia", "travail", "cours"],
   djimo: ["sortie", "loisir", "perso", "famille"],
   josiane: [], // tout
   simone: [], // géré via les repas du plan

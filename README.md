@@ -19,6 +19,7 @@ choisissent avec une seule variable d'environnement (voir
   qui reste une surface opaque et lisible ; accent teal→cyan uniforme, ligne
   « maintenant » en temps réel, micro-interactions soignées. Événements de
   l'agenda en pastilles **opaques**. Police Manrope. Sans emoji dans l'UI.
+- **[Widget de dictée iPhone](DICTEE-IPHONE.md)** pour envoyer une demande à Josiane depuis Raccourcis.
 - **Dictée vocale en direct** avec Voxtral. Le navigateur transmet le son du
   micro à Mistral via le serveur de l’agenda et ajoute la transcription française au message en cours.
   Le bouton d’envoi attend les derniers mots avant de transmettre le message.

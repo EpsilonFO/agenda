@@ -1,5 +1,6 @@
 export const CATEGORIES = [
   "travail",
+  "jevstral",
   "monumia",
   "perso",
   "sport",

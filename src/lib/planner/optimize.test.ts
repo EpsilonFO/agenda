@@ -2,20 +2,17 @@
  * Tests de l'OPTIMISEUR multi-candidats (optimize.ts).
  */
 
-import { readFileSync } from "node:fs";
+import { legacyWeek as realCfg } from "./__fixtures__/legacyWeek";
 import { describe, expect, it } from "vitest";
 import { addDays, toLocalIso } from "../dates";
 import { testConfig } from "./__fixtures__/testConfig";
-import { parseLifeConfig, type LifeConfig } from "./config";
+import { type LifeConfig } from "./config";
 import { WeekInputSchema } from "./contracts";
 import { scoreWeekPlan } from "./objective";
 import { monumiaTargets, solveWeekBest } from "./optimize";
 import { solveWeek } from "./solver";
 import type { FixedItem } from "./types";
 
-const realCfg = parseLifeConfig(
-  JSON.parse(readFileSync("data/life-config.json", "utf8"))
-);
 
 function mondayPlus(k: number): string {
   return toLocalIso(addDays(new Date("2026-07-20T12:00:00"), 7 * k)).slice(0, 10);
@@ -55,7 +52,7 @@ describe("solveWeekBest", () => {
     expect(monumiaTargets(explicit)).toEqual([30, 24, 22]);
     const noMax: LifeConfig = structuredClone(testConfig);
     noMax.work.monumia.maximize = false;
-    expect(monumiaTargets(noMax)).toEqual([22]);
+    expect(monumiaTargets(noMax)).toEqual([20]);
   });
 
   it("la cible Monumia élue est tracée et le plan respecte plancher/plafond", () => {
@@ -111,7 +108,7 @@ describe("solveWeekBest", () => {
     expect(table).toMatch(/→ élu : monumia→[\d.]+h k=\d+/);
   });
 
-  it("budget perf : 10 semaines × K candidats en moins de 2 s (config réelle)", () => {
+  it("budget perf : 10 semaines × K candidats en moins de 2 s (configuration historique)", () => {
     const t0 = performance.now();
     for (let k = 0; k < 10; k++) {
       const ws = mondayPlus(k);

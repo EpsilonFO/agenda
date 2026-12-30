@@ -14,6 +14,7 @@
 
 import { listEvents, getWeekPlan, mutateEvents, saveWeekPlan } from "../store";
 import { addDays, parseIso } from "../dates";
+import { eventCategory } from "../eventCategory";
 import { syncPlanWithAgenda } from "../planSync";
 import type { EventItem, PlannedSession, WeekPlan, WorkoutPlan } from "../types";
 import { loadLifeConfig, placeById, type LifeConfig } from "./config";
@@ -78,6 +79,13 @@ export function eventsToFixed(cfg: LifeConfig, events: EventItem[]): FixedItem[]
     }
     return {
       id: e.id,
+      ...(e.category?.toLowerCase() === "sport" ? {
+        sportId: cfg.sport.activities.find(a =>
+          norm(a.name) === norm(e.title) || norm(a.id) === norm(e.title) ||
+          (a.discipline === "swimming" && /\bnatation\b/i.test(e.title)) ||
+          (a.discipline === "running" && /\b(course à pied|running|jogging)\b/i.test(e.title))
+        )?.id,
+      } : {}),
       title: e.title,
       start: e.start,
       end: e.end,
@@ -97,7 +105,7 @@ function toPlannedSessions(cfg: LifeConfig, sessions: PlanSession[]): PlannedSes
     placeName: s.placeId ? placeById(cfg, s.placeId)?.name : undefined,
     start: s.start,
     end: s.end,
-    category: s.category,
+    category: eventCategory(s.title, s.category, s.activityId),
     rationale: s.rationale,
   }));
 }
@@ -148,7 +156,9 @@ export async function runCouncil(
       : [];
   const overrideNotes = Object.entries(quotaOverrides)
     .filter(([, v]) => v !== undefined)
-    .map(([k, v]) => `${k}=${v}`);
+    .map(([k, v]) => k === "projectHours" && typeof v === "object"
+      ? Object.entries(v).map(([id,h]) => id + " " + h + " h").join(", ")
+      : `${k}=${v}`);
   const sportNotes = [
     ...input.sport.exclure.map((id) => `sans ${id}`),
     ...input.sport.imposer.map((i) => `${i.activityId}×${i.fois}`),
@@ -174,20 +184,21 @@ export async function runCouncil(
 
   return {
     weekStart: input.weekStart,
+    previewWeek: cfg.work.previewWeek,
     blockingErrors: blockingErrors.length ? blockingErrors : undefined,
     sessions: toPlannedSessions(cfg, placement.sessions),
     warnings: warnings.length ? warnings : undefined,
     // La demande est stockée AVEC le plan : c'est elle qu'une replanification
     // (« décale ma muscu à jeudi ») patche puis re-résout.
     input,
-    summary: summarize(cfg, placement),
+    summary: summarize(cfg, placement, fixed),
   };
 }
 
 /** Résumé lisible du verdict — ce que le greffier relaie pour expliquer le plan. */
-function summarize(cfg: LifeConfig, placement: OptimizeResult): string {
+function summarize(cfg: LifeConfig, placement: OptimizeResult, fixed: FixedItem[]): string {
   return [
-    ...sessionFacts(cfg, placement.sessions, placement.monumiaTargetHours),
+    ...sessionFacts(cfg, placement.sessions, placement.monumiaTargetHours, fixed),
     `${placement.candidatesTried} candidats évalués, score ${placement.score.total.toFixed(1)}`,
   ].join(" · ");
 }
@@ -200,7 +211,8 @@ function summarize(cfg: LifeConfig, placement: OptimizeResult): string {
 function sessionFacts(
   cfg: LifeConfig,
   sessions: PlanSession[],
-  monumiaTargetHours?: number
+  monumiaTargetHours?: number,
+  fixed: FixedItem[] = []
 ): string[] {
   const dur = (s: { start: string; end: string }) =>
     (new Date(s.end).getTime() - new Date(s.start).getTime()) / 3600000;
@@ -221,9 +233,19 @@ function sessionFacts(
   const cible =
     monumiaTargetHours === undefined
       ? ""
-      : ` (cible ${fmtH(monumiaTargetHours)}h${weekendH ? `, dont ${fmtH(weekendH)}h le week-end` : ", week-end libre"})`;
+      : ` (cible ${fmtH(monumiaTargetHours)}h${weekendH ? `, dont ${fmtH(weekendH)}h le week-end` : ", sans Monumia le week-end"})`;
   return [
+    ...(cfg.work.projects ?? []).map(p => {
+      const hours = sessions.filter(s => s.activityId === "project:" + p.id).reduce((n,s) => n + dur(s), 0);
+      return p.name + " " + fmtH(hours) + "h planifiées";
+    }),
     `Monumia ${fmtH(monumiaH)}h${cible}`,
+    ...cfg.sport.activities.filter(a => a.discipline).map(a => {
+      const existing = fixed.filter(f => f.sportId === a.id).length;
+      const total = existing + sessions.filter(s => s.activityId === a.id).length;
+      return a.name + " × " + total + (existing ? ` (dont ${existing} déjà au calendrier)` : "");
+    }),
+    `Delos à distance : ${fmtH(sessions.filter(s => s.category === "delos" && s.placeId !== cfg.work.delos.placeId).reduce((n,s) => n + dur(s),0))}h`,
     `Delos présentiel : ${delosDays.join(" et ") || "aucun"}`,
     `${trajets.length} trajet(s) inter-zones (${trajetMin} min)`,
   ];
@@ -345,7 +367,10 @@ function toPlanSessions(previous: WeekPlan): PlanSession[] {
   return previous.sessions.map((s, i) => ({
     id: s.id || `r${i + 1}`,
     title: s.title,
-    category: (s.category as PlanSession["category"]) || "autre",
+    // Le solveur regroupe les projets et les révisions dans « autre ».
+    category: s.category === "jevstral" || s.category === "travail"
+      ? "autre"
+      : (s.category as PlanSession["category"]) || "autre",
     activityId: s.activityId,
     placeId: s.placeId,
     start: s.start,

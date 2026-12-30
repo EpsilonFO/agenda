@@ -4,10 +4,9 @@
  * voiture suivie (elle reste là où on l'a laissée), zone explicite d'une sortie.
  */
 
-import { readFileSync } from "node:fs";
+import { legacyWeek as realCfg } from "./__fixtures__/legacyWeek";
 import { describe, expect, it } from "vitest";
 import { testConfig as cfg } from "./__fixtures__/testConfig";
-import { parseLifeConfig } from "./config";
 import { WeekInputSchema } from "./contracts";
 import { checkWeekPlan } from "./guardrails";
 import { solveWeekBest } from "./optimize";
@@ -162,8 +161,7 @@ describe("la voiture reste là où on l'a laissée", () => {
   });
 });
 
-describe("semaine réelle 2026-09-07 (config réelle, optimiseur complet)", () => {
-  const realCfg = parseLifeConfig(JSON.parse(readFileSync("data/life-config.json", "utf8")));
+describe("semaine réelle 2026-09-07 (configuration historique, optimiseur complet)", () => {
   const days = Array.from({ length: 7 }, (_, i) => `2026-09-${String(7 + i).padStart(2, "0")}`);
   const fixed: FixedItem[] = [
     ...days.slice(0, 5).map((d, i) => ({

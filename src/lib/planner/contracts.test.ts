@@ -104,7 +104,7 @@ describe("v5.1 : décisions, zone, plafond Monumia, patch de replanification", (
     expect(input.decisions.sport[0].moment).toBe("fin-apres-midi");
   });
 
-  it("zone d'une sortie et plafond Monumia hebdo (jamais sous 20h)", () => {
+  it("zone d'une sortie et plafond Monumia hebdo (jamais négatif)", () => {
     const input = WeekInputSchema.parse({
       weekStart: "2026-07-20",
       sortiesDatees: [{ label: "Dîner", zone: "paris" }],
@@ -113,7 +113,7 @@ describe("v5.1 : décisions, zone, plafond Monumia, patch de replanification", (
     expect(input.sortiesDatees[0].zone).toBe("paris");
     expect(input.overrides.monumiaMaxHours).toBe(22);
     expect(() =>
-      WeekInputSchema.parse({ weekStart: "2026-07-20", overrides: { monumiaMaxHours: 10 } })
+      WeekInputSchema.parse({ weekStart: "2026-07-20", overrides: { monumiaMaxHours: -1 } })
     ).toThrow();
   });
 
