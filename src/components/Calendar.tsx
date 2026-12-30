@@ -517,8 +517,8 @@ export default function Calendar({
     };
   }, [events, days.length]);
 
-  // Ouverture sur 7h ; quand le zoom change (fenêtre redimensionnée), on garde
-  // la même heure en haut de la grille.
+  // Ouverture sur 7h avec assez de marge pour ne pas couper son libellé ;
+  // quand le zoom change, on garde la même heure en haut de la grille.
   const prevHourPxRef = useRef<number | null>(null);
   useIsoLayoutEffect(() => {
     const el = gridRef.current;
@@ -527,7 +527,7 @@ export default function Calendar({
     if (prev === measuredHourPx) return;
     el.scrollTop =
       prev === null
-        ? (VIEW_START - DAY_START) * measuredHourPx
+        ? (VIEW_START - DAY_START) * measuredHourPx - 8
         : el.scrollTop * (measuredHourPx / prev);
     prevHourPxRef.current = measuredHourPx;
   }, [measuredHourPx]);
@@ -945,16 +945,16 @@ export default function Calendar({
               className="flex flex-col items-center gap-1 border-r border-line px-1 py-2.5 last:border-r-0"
             >
               <div
-                className={`text-[10.5px] font-semibold uppercase tracking-[0.08em] ${
+                className={`text-[11px] font-semibold uppercase tracking-[0.12em] ${
                   isWeekend ? "text-ink-faint" : "text-ink-soft"
                 }`}
               >
                 {weekdayShort(day)}
               </div>
               <div
-                className={`flex h-9 min-w-9 items-center justify-center rounded-full px-2 text-sm font-semibold tabular-nums transition ${
+                className={`flex h-9 min-w-9 items-center justify-center rounded-xl px-2 text-sm font-semibold tabular-nums transition ${
                   isToday
-                    ? "bg-brand-gradient text-brand-ink shadow-glow-sm"
+                    ? "bg-brand text-brand-ink shadow-[0_6px_18px_-8px_rgba(45,212,191,0.65)]"
                     : "text-ink"
                 }`}
               >
@@ -1026,7 +1026,7 @@ export default function Calendar({
                   onTemplateDrop(start);
                 }}
                 className={`relative border-r border-line last:border-r-0 ${
-                  isToday ? "bg-brand/[0.06]" : ""
+                  isToday ? "bg-brand/[0.045]" : ""
                 }`}
               >
                 {/* Créneaux d'un quart d'heure (clic = nouvel événement d'1 h) */}
@@ -1056,7 +1056,7 @@ export default function Calendar({
                         key={min}
                         style={{ height: slotPx }}
                         className={`border-b transition-colors ${
-                          isHourLine ? "border-line/70" : "border-transparent"
+                          isHourLine ? "border-white/[0.065]" : "border-transparent"
                         }`}
                         onClick={() => {
                           // Un bloc est sélectionné : ce premier appui ne fait
@@ -1079,7 +1079,7 @@ export default function Calendar({
                 {/* Surbrillance du créneau d'1 h qui serait créé au clic */}
                 {hoverSlot && hoverSlot.dayIndex === dayIndex && !drag && !dropTemplate && (
                   <div
-                    className="pointer-events-none absolute inset-x-0 z-[5] rounded-md bg-white/[0.06] ring-1 ring-inset ring-white/10"
+                    className="pointer-events-none absolute inset-x-0 z-[5] rounded-md bg-brand/[0.07] ring-1 ring-inset ring-brand/20"
                     style={{
                       top: `${((hoverSlot.min - DAY_START * 60) / 60) * hourPx}px`,
                       height: `${hourPx}px`,
@@ -1197,8 +1197,8 @@ export default function Calendar({
                       style={{
                         ...eventStyle(ev, hourPx),
                         ...insetStyle,
-                        backgroundColor: blend(color, EVENT_BASE, compact ? 0.34 : 0.28),
-                        borderColor: blend(color, EVENT_BASE, 0.55),
+                        backgroundColor: blend(color, EVENT_BASE, compact ? 0.4 : 0.36),
+                        borderColor: blend(color, EVENT_BASE, 0.68),
                         // Non armé : `pan-y` rend le défilement au navigateur.
                         // Armé : on prend la main sur le geste.
                         touchAction: armed ? "none" : "pan-y",
@@ -1219,8 +1219,8 @@ export default function Calendar({
                               tight
                                 ? "px-1 py-0.5"
                                 : showTime
-                                  ? "p-1.5 pl-2.5"
-                                  : "p-1 pl-2.5"
+                                  ? "p-1.5 pl-3"
+                                  : "p-1 pl-3"
                             } ${pending ? "border-dashed" : ""}`
                       } ${
                         // Le nom se range là où le bloc reste à découvert.
@@ -1228,7 +1228,7 @@ export default function Calendar({
                           ? "items-stretch justify-end text-left"
                           : tight
                             ? "items-stretch justify-start text-left"
-                            : "items-center justify-center text-center"
+                            : "items-stretch justify-center text-left"
                       } ${ev.pendingSync ? "border-dashed" : ""} ${
                         armed ? "z-20 shadow-lift ring-2 ring-brand/80" : ""
                       }`}
@@ -1346,7 +1346,7 @@ export default function Calendar({
               className={`flex h-full flex-col ${
                 compact
                   ? "items-stretch justify-start text-left"
-                  : "items-center justify-center"
+                  : "items-stretch justify-center text-left"
               }`}
             >
               <EventContent
@@ -1542,7 +1542,7 @@ function EventContent({
               ? "items-stretch justify-end"
               : compact
                 ? "items-stretch justify-start"
-                : "items-center justify-center"
+                : "items-stretch justify-center text-left"
           }`}
         >
           {top}
@@ -1603,7 +1603,7 @@ function EventContent({
     <>
       {/* Trop court pour deux lignes : le titre prime sur l'heure. */}
       <div
-        className={`w-full text-center font-semibold text-ink ${
+        className={`w-full text-left font-semibold leading-snug text-ink ${
           showTime ? "text-xs" : "text-[11px] leading-tight"
         } ${twoLines ? "" : "truncate"}`}
         style={twoLines ? CLAMP_TWO_LINES : undefined}

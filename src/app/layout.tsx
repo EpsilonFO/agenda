@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f766e",
+  themeColor: "#0a1526",
   // Occupe toute la zone écran (sous l'encoche) quand installée en PWA.
   viewportFit: "cover",
   width: "device-width",

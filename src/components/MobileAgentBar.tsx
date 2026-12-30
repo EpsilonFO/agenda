@@ -45,10 +45,10 @@ export default function MobileAgentBar({ chat }: { chat: AgentChatState }) {
 
       {/* Barre fixe, posée au-dessus de la barre d'onglets (masquée quand la feuille est ouverte) */}
       <div
-        className={`fixed inset-x-0 z-30 border-t border-line bg-surface-muted/90 px-3 pb-2.5 pt-2.5 backdrop-blur-2xl lg:hidden ${
+        className={`fixed inset-x-3 z-30 rounded-2xl border border-line bg-surface-muted/95 p-2 shadow-panel backdrop-blur-2xl lg:hidden ${
           open ? "hidden" : ""
         }`}
-        style={{ bottom: "calc(3.75rem + env(safe-area-inset-bottom))" }}
+        style={{ bottom: "calc(3.75rem + env(safe-area-inset-bottom) + 0.5rem)" }}
       >
         {mic.error && (
           <p className="mb-2 px-1 text-[11px] font-medium text-red-500">

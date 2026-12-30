@@ -12,7 +12,7 @@ import type {
 } from "@/lib/types";
 import { parseIso, formatFullDate, formatTime } from "@/lib/dates";
 import { AGENT_META } from "@/lib/agents";
-import { CheckIcon, PinIcon } from "@/components/icons";
+import { ChatIcon, CheckIcon, PinIcon } from "@/components/icons";
 import Markdown from "@/components/Markdown";
 
 /* ---------------------------- Les agents ---------------------------- */
@@ -336,6 +336,46 @@ export default function ChatMessages({ chat }: { chat: AgentChat }) {
 
   return (
     <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-4">
+      {chat.messages.length === 0 && !chat.loading && (
+        <div className="flex h-full min-h-[16rem] flex-col items-center justify-center px-2 text-center">
+          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand/10 text-brand ring-1 ring-inset ring-brand/20">
+            <ChatIcon size={20} />
+          </span>
+          <p className="text-sm font-semibold text-ink">Qu’est-ce qu’on organise ?</p>
+          <p className="mt-1 max-w-[28ch] text-xs leading-relaxed text-ink-soft">
+            Demande un ajout, un déplacement ou une semaine complète.
+          </p>
+          <div className="mt-4 flex w-full flex-col gap-2">
+            {[
+              "Organise ma semaine",
+              "Ajoute une séance de sport demain",
+              "Bloque un créneau de travail",
+            ].map((suggestion) => (
+              <button
+                key={suggestion}
+                onClick={() => chat.setInput(suggestion)}
+                className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white/[0.04] px-3 py-2 text-left text-xs font-medium text-ink-soft transition hover:border-brand/30 hover:bg-brand/[0.07] hover:text-ink"
+              >
+                {suggestion}
+                <svg
+                  aria-hidden
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="shrink-0 text-brand"
+                >
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {chat.messages.map((m: ChatMsg, i) => (
         <div
           key={i}

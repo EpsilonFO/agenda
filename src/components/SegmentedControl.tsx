@@ -32,7 +32,7 @@ export default function SegmentedControl({
           entier : il reste centré quel que soit l'index. */}
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-y-1 left-1 rounded-lg bg-brand-gradient shadow-glow-sm transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+        className="pointer-events-none absolute inset-y-1 left-1 rounded-lg border border-brand/40 bg-brand shadow-[0_4px_14px_-6px_rgba(45,212,191,0.55)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
         style={{
           width: `calc((100% - 0.5rem) / ${options.length})`,
           transform: `translateX(${index * 100}%)`,
@@ -47,7 +47,9 @@ export default function SegmentedControl({
             aria-selected={active}
             onClick={() => onChange(o.value)}
             className={`relative z-10 flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold tracking-wide transition-colors duration-200 sm:px-3 ${
-              active ? "text-brand-ink" : "text-ink-soft hover:text-ink"
+              active
+                ? "text-brand-ink"
+                : "text-ink-soft hover:bg-white/[0.05] hover:text-ink"
             }`}
           >
             {o.label}

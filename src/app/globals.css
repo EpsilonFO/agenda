@@ -13,11 +13,12 @@ body {
 
 body {
   @apply bg-surface-muted text-ink antialiased;
-  /* Fond profond + halos teal/cyan diffus — le verre dépoli y prend vie. */
+  /* Halos diffus et peu saturés : ils donnent de la profondeur sans concurrencer
+     le contenu ni les actions. */
   background-image:
-    radial-gradient(60rem 60rem at 112% -10%, rgba(56, 189, 248, 0.18), transparent 58%),
-    radial-gradient(52rem 52rem at -12% 8%, rgba(45, 212, 191, 0.16), transparent 55%),
-    radial-gradient(60rem 60rem at 50% 120%, rgba(45, 212, 191, 0.1), transparent 60%);
+    radial-gradient(60rem 60rem at 112% -10%, rgba(56, 189, 248, 0.12), transparent 58%),
+    radial-gradient(52rem 52rem at -12% 8%, rgba(45, 212, 191, 0.1), transparent 55%),
+    radial-gradient(60rem 60rem at 50% 120%, rgba(45, 212, 191, 0.06), transparent 60%);
   background-attachment: fixed;
 }
 
@@ -27,13 +28,13 @@ body {
   height: 9px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(157, 176, 194, 0.25);
+  background: rgba(168, 183, 200, 0.25);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(157, 176, 194, 0.4);
+  background: rgba(168, 183, 200, 0.4);
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-track {
@@ -88,34 +89,25 @@ body {
       focus-visible:ring-offset-2 focus-visible:ring-offset-surface-muted
       disabled:pointer-events-none disabled:opacity-40 active:scale-[0.97];
   }
-  /* Bouton d'action en verre dépoli teinté teal (liquid glass). */
+  /* L'action principale est la seule surface pleine : elle reste identifiable
+     immédiatement parmi les contrôles en verre. */
   .btn-primary {
     @apply btn;
-    color: #ccfbf1;
-    background-image: linear-gradient(
-      135deg,
-      rgba(45, 212, 191, 0.24),
-      rgba(56, 189, 248, 0.2)
-    );
-    border: 1px solid rgba(45, 212, 191, 0.45);
-    backdrop-filter: blur(16px) saturate(170%);
-    -webkit-backdrop-filter: blur(16px) saturate(170%);
+    color: #04211f;
+    background-image: linear-gradient(135deg, #2dd4bf 0%, #38bdf8 100%);
+    border: 1px solid rgba(94, 234, 212, 0.65);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.2),
-      0 8px 24px -12px rgba(45, 212, 191, 0.45);
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 10px 26px -12px rgba(45, 212, 191, 0.55);
   }
   .btn-primary:hover {
     @apply -translate-y-0.5;
-    color: #f0fdfa;
-    background-image: linear-gradient(
-      135deg,
-      rgba(45, 212, 191, 0.36),
-      rgba(56, 189, 248, 0.3)
-    );
-    border-color: rgba(45, 212, 191, 0.65);
+    color: #04211f;
+    background-image: linear-gradient(135deg, #5eead4 0%, #7dd3fc 100%);
+    border-color: rgba(153, 246, 228, 0.8);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.26),
-      0 16px 38px -12px rgba(45, 212, 191, 0.55);
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 16px 34px -12px rgba(45, 212, 191, 0.6);
   }
   .btn-ghost {
     @apply btn text-ink;

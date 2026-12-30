@@ -19,7 +19,7 @@ export default function MobileTabBar() {
 
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface-muted/90 backdrop-blur-2xl lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-surface-muted/95 shadow-[0_-12px_36px_-24px_rgba(0,0,0,0.8)] backdrop-blur-2xl lg:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       {TABS.map(({ href, label, Icon }) => {
@@ -29,12 +29,20 @@ export default function MobileTabBar() {
           <Link
             key={href}
             href={href}
-            className={`flex flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition ${
-              active ? "text-brand" : "text-ink-soft hover:text-ink"
+            className={`flex flex-1 flex-col items-center justify-center gap-1 py-2 text-[11px] transition ${
+              active
+                ? "font-semibold text-brand"
+                : "font-medium text-ink-soft hover:text-ink"
             }`}
             aria-current={active ? "page" : undefined}
           >
-            <Icon size={21} />
+            <span
+              className={`flex h-6 items-center justify-center rounded-full px-3 transition-colors ${
+                active ? "bg-brand/10" : ""
+              }`}
+            >
+              <Icon size={20} />
+            </span>
             {label}
           </Link>
         );

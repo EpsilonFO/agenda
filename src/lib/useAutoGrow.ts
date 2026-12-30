@@ -15,6 +15,8 @@ export function useAutoGrow(ref: RefObject<HTMLTextAreaElement>, value: string):
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    // En `border-box`, la hauteur doit aussi contenir les deux bordures ;
+    // sans elles, même un champ vide déborde de 2 px et affiche un ascenseur.
+    el.style.height = `${el.scrollHeight + 2}px`;
   }, [ref, value]);
 }

@@ -31,8 +31,8 @@ const config: Config = {
         },
         ink: {
           DEFAULT: "#e9f1f7",
-          soft: "#9db0c2",
-          faint: "#5f7286",
+          soft: "#a8b7c8",
+          faint: "#7f91a6",
         },
         brand: {
           DEFAULT: "#2dd4bf",
